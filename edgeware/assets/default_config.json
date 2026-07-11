@@ -101,5 +101,14 @@
   "varianceType": "Hours",
   "repeatSchedule": 0,
   "repeatType": "Hours",
-  "repeatTime": 0
+  "repeatTime": 0,
+  "aiEnabled": 0,
+  "aiApiUrl": "http://127.0.0.1:8080/v1/chat/completions",
+  "aiApiKey": "",
+  "aiModel": "qwen3-8b",
+  "aiTemperature": 70,
+  "aiMaxTokens": 1024,
+  "aiMaxActions": 5,
+  "aiSystemPrompt": "",
+  "aiTurnDelay": 3000
 }

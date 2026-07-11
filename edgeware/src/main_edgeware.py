@@ -47,8 +47,8 @@ from config import first_launch_configure
 from config.settings import Settings
 from features.audio import play_audio
 from features.corruption import corruption_danger_check, handle_corruption
-from features.drive import fill_drive, replace_images
 from features.hibernate import main_hibernate, start_main_hibernate
+from ai_controller import AIController
 from features.image_popup import ImagePopup
 from features.misc import (
     handle_discord,
@@ -72,10 +72,13 @@ from scripting import run_script
 from state import State
 
 
-def main(root: Tk, settings: Settings, pack: Pack, targets: list[RollTarget]) -> None:
-    roll_targets(settings, targets)
-    Thread(target=lambda: fill_drive(root, settings, pack, state), daemon=True).start()  # Thread for performance reasons
-    root.after(settings.delay, lambda: main(root, settings, pack, targets))
+def main(root: Tk, settings: Settings, pack: Pack, targets: list[RollTarget], state: State, ai: AIController | None) -> None:
+    if ai:
+        ai.run_turn(root)
+    else:
+        roll_targets(settings, targets)
+    delay = settings.ai_turn_delay if ai else settings.delay
+    root.after(delay, lambda: main(root, settings, pack, targets, state, ai))
 
 
 if __name__ == "__main__":
@@ -91,6 +94,11 @@ if __name__ == "__main__":
 
     settings.corruption_mode = settings.corruption_mode and pack.corruption_levels
     corruption_danger_check(settings, pack)
+
+    # AI Controller
+    ai = None
+    if settings.ai_enabled:
+        ai = AIController(settings, pack, state)
 
     # TODO: Use a dict?
     targets = [
@@ -108,7 +116,6 @@ if __name__ == "__main__":
         make_desktop_icons(settings)
         handle_keyboard(root, settings, state)
         start_panic_listener(root, settings, state)
-        Thread(target=lambda: replace_images(settings, pack), daemon=True).start()  # Thread for performance reasons
         handle_corruption(root, settings, pack, state)
         handle_discord(settings, pack)
         handle_panic_lockout(root, settings, state)
@@ -119,7 +126,7 @@ if __name__ == "__main__":
             start_main_hibernate(root, settings, pack, state, targets)
         else:
             handle_wallpaper(root, settings, pack, state)
-            main(root, settings, pack, targets)
+            main(root, settings, pack, targets, state, ai)
 
     if settings.startup_splash:
         StartupSplash(settings, pack, start_main)

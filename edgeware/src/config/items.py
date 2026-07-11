@@ -212,6 +212,17 @@ CONFIG_ITEMS = {
     "repeat_schedule": Item("repeatSchedule", BOOLEAN, BooleanVar, bool),
     "repeat_type": Item("repeatType", Schema(Union("Minutes", "Hours", "Days")), StringVar, str),
     "repeat_time": Item("repeatTime", NONNEGATIVE, IntVar, int),
+
+    # AI Controller
+    "ai_enabled": Item("aiEnabled", BOOLEAN, BooleanVar, bool),
+    "ai_api_url": Item("aiApiUrl", STRING, StringVar, str),
+    "ai_api_key": Item("aiApiKey", STRING, StringVar, str),
+    "ai_model": Item("aiModel", STRING, StringVar, str),
+    "ai_temperature": Item("aiTemperature", PERCENTAGE, IntVar, to_float),
+    "ai_max_tokens": Item("aiMaxTokens", NONNEGATIVE, IntVar, int),
+    "ai_max_actions": Item("aiMaxActions", NONNEGATIVE, IntVar, int),
+    "ai_system_prompt": Item("aiSystemPrompt", STRING, StringVar, str),
+    "ai_turn_delay": Item("aiTurnDelay", NONNEGATIVE, IntVar, s_to_ms),
 }
 # fmt: on
 
