@@ -18,7 +18,7 @@
 import ast
 from dataclasses import dataclass
 from enum import Enum
-from tkinter import BooleanVar, IntVar, StringVar
+from tkinter import BooleanVar, DoubleVar, IntVar, StringVar
 from typing import Callable
 
 from voluptuous import All, Range, Schema, Union
@@ -218,11 +218,11 @@ CONFIG_ITEMS = {
     "ai_api_url": Item("aiApiUrl", STRING, StringVar, str),
     "ai_api_key": Item("aiApiKey", STRING, StringVar, str),
     "ai_model": Item("aiModel", STRING, StringVar, str),
-    "ai_temperature": Item("aiTemperature", PERCENTAGE, IntVar, to_float),
+    "ai_temperature": Item("aiTemperature", Schema(Union(int, float)), DoubleVar, float),
     "ai_max_tokens": Item("aiMaxTokens", NONNEGATIVE, IntVar, int),
     "ai_max_actions": Item("aiMaxActions", NONNEGATIVE, IntVar, int),
     "ai_system_prompt": Item("aiSystemPrompt", STRING, StringVar, str),
-    "ai_turn_delay": Item("aiTurnDelay", NONNEGATIVE, IntVar, s_to_ms),
+    "ai_turn_delay": Item("aiTurnDelay", NONNEGATIVE, IntVar, int),
 }
 # fmt: on
 

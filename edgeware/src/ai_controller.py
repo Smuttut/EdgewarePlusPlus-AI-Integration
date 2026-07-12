@@ -113,12 +113,15 @@ class AIController:
             {"role": "user", "content": json.dumps(state_summary, indent=2)},
         ]
 
+        # Temperature: raw float (0.0-2.0)
+        temperature = self.settings.ai_temperature
+
         try:
             # Build request
             data = json.dumps({
                 "model": model,
                 "messages": messages,
-                "temperature": self.settings.ai_temperature,
+                "temperature": temperature,
                 "max_tokens": self.settings.ai_max_tokens,
             }).encode("utf-8")
 
@@ -130,14 +133,15 @@ class AIController:
                     "Authorization": f"Bearer {api_key}" if api_key else "",
                 },
             )
-
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urllib.request.urlopen(req, timeout=120) as resp:
                 result = json.loads(resp.read().decode("utf-8"))
 
             content = result["choices"][0]["message"]["content"].strip()
-            return self._parse_actions(content, max_actions)
+            actions = self._parse_actions(content, max_actions)
+            logging.info(f"AI query OK: {len(actions)} actions (temp={temperature})")
+            return actions
 
-        except (urllib.error.URLError, json.JSONDecodeError, KeyError, IndexError) as e:
+        except (urllib.error.URLError, json.JSONDecodeError, KeyError, IndexError, TimeoutError, OSError) as e:
             logging.warning(f"AI controller error: {e}")
             return []
 
@@ -257,7 +261,13 @@ class AIController:
     def run_turn(self, root) -> None:
         """Run one AI turn: query the API and execute actions."""
         self.turn_count += 1
+        # Run the AI call in a background thread to avoid blocking the UI
+        from threading import Thread
+        Thread(target=self._run_turn_thread, args=(root,), daemon=True).start()
+
+    def _run_turn_thread(self, root) -> None:
         actions = self.call_ai()
         if actions:
             logging.info(f"AI turn {self.turn_count}: {len(actions)} actions")
-            self.execute_actions(root, actions)
+            # Execute actions on the main thread
+            root.after(0, lambda: self.execute_actions(root, actions))

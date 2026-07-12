@@ -106,7 +106,7 @@
   "aiApiUrl": "http://127.0.0.1:8080/v1/chat/completions",
   "aiApiKey": "",
   "aiModel": "qwen3-8b",
-  "aiTemperature": 70,
+  "aiTemperature": 0.7,
   "aiMaxTokens": 1024,
   "aiMaxActions": 5,
   "aiSystemPrompt": "",

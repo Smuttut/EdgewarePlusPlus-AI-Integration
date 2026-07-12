@@ -37,7 +37,10 @@ from config import load_config
 from config.items import CONFIG_DANGER, DangerLevel
 from config.vars import Vars
 
-from os_utils.windows import set_schedule, delete_schedule
+if os_utils.is_windows():
+    from os_utils.windows import set_schedule, delete_schedule
+else:
+    from os_utils.linux import set_schedule, delete_schedule
 
 # TODO: Don't load these here
 config = load_config()

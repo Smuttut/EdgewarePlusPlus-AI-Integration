@@ -82,7 +82,7 @@ class AIControllerTab(ScrollFrame):
         # Temperature
         temp_frame = Frame(behavior_section)
         temp_frame.pack(fill="x", pady=2)
-        Label(temp_frame, text="Temperature (0-100):").pack(side="left", padx=2)
+        Label(temp_frame, text="Temperature (0.0-2.0):").pack(side="left", padx=2)
         temp_entry = Entry(temp_frame, textvariable=vars.ai_temperature, width=8)
         temp_entry.pack(side="left", padx=2)
         Label(temp_frame, text="(higher = more creative/random)").pack(side="left", padx=2)

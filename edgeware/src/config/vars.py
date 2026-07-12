@@ -16,14 +16,14 @@
 # along with Edgeware++.  If not, see <https://www.gnu.org/licenses/>.
 
 import logging
-from tkinter import BooleanVar, IntVar, StringVar
+from tkinter import BooleanVar, DoubleVar, IntVar, StringVar
 
 from voluptuous.error import Invalid
 
 from config import load_default_config
 from config.items import CONFIG_ITEMS
 
-ConfigVar = IntVar | BooleanVar | StringVar
+ConfigVar = IntVar | DoubleVar | BooleanVar | StringVar
 
 
 class Vars:
@@ -54,6 +54,8 @@ class Vars:
         match var:
             case IntVar():
                 var.set(int(value))
+            case DoubleVar():
+                var.set(float(value))
             case BooleanVar():
                 var.set(bool(value))
             case StringVar():
