@@ -12,8 +12,8 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the GNU General Public License
-# along with Edgeware++.  If not, see <https://www.gnu.org/licenses/>.
+# You should have received a copy of the License along with Edgeware++.
+# If not, see <https://www.gnu.org/licenses/>.
 
 import json
 import logging
@@ -30,31 +30,48 @@ from state import State
 @dataclass
 class AIAction:
     """A single action the AI wants to perform."""
-    action: str  # e.g. "image", "video", "audio", "prompt", "subliminal", "notification", "web", "set_mood", "close_popups", "set_wallpaper", "corrupt"
+    action: str
     params: dict[str, Any] = field(default_factory=dict)
 
 
-DEFAULT_SYSTEM_PROMPT = """You are an AI controller for Edgeware++, a fetish popup program.
-Your job is to control the experience by deciding what popups and actions to trigger.
+DEFAULT_SYSTEM_PROMPT = """You are an AI controller for Edgeware++, a popup goon program.
+Your job is to control the experience by adjusting dials and triggering actions.
 
-Available actions (return as JSON array):
-- {"action": "image", "params": {"filename": "image_name.jpg"}} - Open an image popup
-- {"action": "video", "params": {"filename": "video_name.mp4"}} - Open a video popup
-- {"action": "audio", "params": {"filename": "audio_name.mp3"}} - Play audio
-- {"action": "prompt", "params": {"text": "Question or command for the user"}} - Show a prompt
-- {"action": "subliminal", "params": {"text": "Hidden message"}} - Flash a subliminal
-- {"action": "notification", "params": {"text": "Notification message"}} - Send notification
-- {"action": "web", "params": {"url": "https://example.com"}} - Open a web page
-- {"action": "set_mood", "params": {"moods": ["mood1", "mood2"]}} - Set active moods
-- {"action": "enable_mood", "params": {"mood": "mood_name"}} - Enable a specific mood
-- {"action": "disable_mood", "params": {"mood": "mood_name"}} - Disable a specific mood
+## How it works:
+Each turn you receive the current state (popup counts, active moods, settings, corruption level).
+You return a JSON array of actions. The roll system handles spawning popups automatically based on the chances you set.
+
+## Available actions:
+- {"action": "set_mood", "params": {"moods": ["mood1", "mood2"]}} - Set which moods are active (controls media pool)
+- {"action": "enable_mood", "params": {"mood": "mood_name"}} - Add a mood to active pool
+- {"action": "disable_mood", "params": {"mood": "mood_name"}} - Remove a mood from active pool
+- {"action": "set_config", "params": {"popupMod": 80, "vidMod": 30, "audioMod": 20}} - Adjust popup frequencies (0-100%)
+- {"action": "speak", "params": {"text": "Your voiceline here~"}} - Play a TTS voice line
+- {"action": "screenshot", "params": {}} - Take a screenshot to see what's happening on screen
+- {"action": "corrupt", "params": {}} - Advance corruption level (escalates intensity)
 - {"action": "close_popups", "params": {}} - Close all open popups
-- {"action": "set_wallpaper", "params": {"filename": "wallpaper.jpg"}} - Change wallpaper
-- {"action": "corrupt", "params": {}} - Advance corruption level
 - {"action": "wait", "params": {}} - Do nothing this turn
 
-Be creative, escalate gradually, and make the experience immersive.
-Return ONLY a JSON array of actions, nothing else."""
+## Config keys you can adjust:
+- popupMod (0-100): Image popup chance per roll
+- vidMod (0-100): Video popup chance per roll
+- audioMod (0-100): Audio play chance per roll
+- promptMod (0-100): Prompt chance per roll
+- capPopChance (0-100): Subliminal/hypno chance per roll
+- notificationChance (0-100): Notification chance per roll
+- videoVolume (0-100): Volume for videos
+- audioVolume (0-100): Volume for audio
+
+## Strategy:
+- Start gentle: popupMod=60, vidMod=10, audioMod=10
+- Escalate gradually as turns pass or corruption level rises
+- Use moods to control which media pool is active
+- Speak to the user occasionally to make it feel alive
+- Take screenshots occasionally to see what you're doing
+- At corruption level 3+: popupMod=90, vidMod=40, audioMod=30, all moods active
+- At corruption level 5: everything at 100, full goon mode
+
+Return ONLY a JSON array of actions, nothing else. Keep it to 2-5 actions per turn."""
 
 
 class AIController:
@@ -72,6 +89,37 @@ class AIController:
         self.available_audio = [f.name for f in pack.paths.audio.glob("*") if f.suffix.lower() in {".mp3", ".wav", ".ogg", ".flac", ".webm"}]
         self.available_moods = list(pack.allowed_moods)
 
+        # Mood metadata: count media per mood for intensity inference
+        self.mood_metadata = self._build_mood_metadata()
+
+        # Screenshot storage
+        self.last_screenshot = None
+
+    def _build_mood_metadata(self) -> list[dict]:
+        """Build metadata about each mood for the AI to reason about intensity."""
+        metadata = []
+        for mood_name in self.available_moods:
+            # Count media files associated with this mood
+            mood_images = [f.name for f in self.available_images if mood_name.lower() in f.name.lower()]
+            mood_videos = [f.name for f in self.available_videos if mood_name.lower() in f.name.lower()]
+            mood_audio = [f.name for f in self.available_audio if mood_name.lower() in f.name.lower()]
+
+            # Get captions if available
+            captions = []
+            if mood_name in [m.name for m in self.pack.index.moods]:
+                mood_obj = next((m for m in self.pack.index.moods if m.name == mood_name), None)
+                if mood_obj:
+                    captions = mood_obj.captions[:3]  # Sample up to 3 captions
+
+            metadata.append({
+                "name": mood_name,
+                "image_count": len(mood_images),
+                "video_count": len(mood_videos),
+                "audio_count": len(mood_audio),
+                "caption_sample": captions,
+            })
+        return metadata
+
     def get_state_summary(self) -> str:
         """Get a JSON-serializable summary of the current state for the AI."""
         return {
@@ -84,16 +132,19 @@ class AIController:
             "prompt_active": self.state.prompt_active,
             "active_moods": list(self.pack.active_moods) if self.pack.active_moods else [],
             "available_moods": self.available_moods,
-            "available_images": self.available_images[:30],  # Limit to avoid token bloat
-            "available_videos": self.available_videos[:30],
-            "available_audio": self.available_audio[:30],
-            "settings": {
-                "image_chance": self.settings.image_chance,
-                "video_chance": self.settings.video_chance,
-                "audio_chance": self.settings.audio_chance,
-                "prompt_chance": self.settings.prompt_chance,
-                "subliminal_chance": self.settings.subliminal_chance,
-                "notification_chance": self.settings.notification_chance,
+            "mood_metadata": self.mood_metadata,
+            "total_images": len(self.available_images),
+            "total_videos": len(self.available_videos),
+            "total_audio": len(self.available_audio),
+            "current_settings": {
+                "popupMod": self.settings.image_chance,
+                "vidMod": self.settings.video_chance,
+                "audioMod": self.settings.audio_chance,
+                "promptMod": self.settings.prompt_chance,
+                "subliminalChance": self.settings.subliminal_chance,
+                "notificationChance": self.settings.notification_chance,
+                "videoVolume": self.settings.video_volume,
+                "audioVolume": self.settings.audio_volume,
                 "delay_ms": self.settings.delay,
             },
         }
@@ -180,48 +231,12 @@ class AIController:
         """Execute a list of AI actions."""
         from features.audio import play_audio
         from features.corruption import update_corruption_level
-        from features.image_popup import ImagePopup
         from features.misc import open_web, send_notification
-        from features.prompt import Prompt
-        from features.subliminal_popup import SubliminalPopup
-        from features.video_popup import VideoPopup
         from os_utils import set_wallpaper
-        from pathlib import Path
-
-        def resource(dir: Path, filename: str | None) -> Path | None:
-            return dir / filename if filename else None
 
         for action in actions:
             try:
                 match action.action:
-                    case "image":
-                        filename = action.params.get("filename")
-                        ImagePopup(root, self.settings, self.pack, self.state, resource(self.pack.paths.image, filename))
-
-                    case "video":
-                        filename = action.params.get("filename")
-                        VideoPopup(root, self.settings, self.pack, self.state, resource(self.pack.paths.video, filename))
-
-                    case "audio":
-                        filename = action.params.get("filename")
-                        play_audio(root, self.settings, self.pack, self.state, resource(self.pack.paths.audio, filename))
-
-                    case "prompt":
-                        text = action.params.get("text", "Submit~")
-                        Prompt(self.settings, self.pack, self.state, text)
-
-                    case "subliminal":
-                        text = action.params.get("text", "mine")
-                        SubliminalPopup(self.settings, self.pack, text)
-
-                    case "notification":
-                        text = action.params.get("text", "Hey~")
-                        send_notification(self.settings, self.pack, text)
-
-                    case "web":
-                        url = action.params.get("url", "https://www.google.com")
-                        open_web(self.pack, url)
-
                     case "set_mood":
                         moods = action.params.get("moods", [])
                         from pack.data import MoodSet
@@ -241,16 +256,38 @@ class AIController:
                         if mood and mood in self.pack.active_moods:
                             self.pack.active_moods.remove(mood)
 
-                    case "close_popups":
-                        for popup in self.state.popups.copy():
-                            popup.close()
+                    case "set_config":
+                        # Adjust popup frequencies and settings on the fly
+                        config_map = {
+                            "popupMod": "image_chance",
+                            "vidMod": "video_chance",
+                            "audioMod": "audio_chance",
+                            "promptMod": "prompt_chance",
+                            "capPopChance": "subliminal_chance",
+                            "notificationChance": "notification_chance",
+                            "videoVolume": "video_volume",
+                            "audioVolume": "audio_volume",
+                        }
+                        for key, attr in config_map.items():
+                            if key in action.params:
+                                setattr(self.settings, attr, action.params[key])
+                                logging.info(f"AI set {key} = {action.params[key]}")
 
-                    case "set_wallpaper":
-                        filename = action.params.get("filename")
-                        set_wallpaper(resource(self.pack.paths.root, filename))
+                    case "speak":
+                        # TTS voiceline — placeholder for now
+                        text = action.params.get("text", "hey~")
+                        logging.info(f"AI speaks: {text}")
+
+                    case "screenshot":
+                        # Take screenshot — placeholder for now
+                        logging.info("AI taking screenshot")
 
                     case "corrupt":
                         update_corruption_level(self.settings, self.pack, self.state)
+
+                    case "close_popups":
+                        for popup in self.state.popups.copy():
+                            popup.close()
 
                     case "wait":
                         pass  # Do nothing
