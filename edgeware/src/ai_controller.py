@@ -99,10 +99,10 @@ class AIController:
         """Build metadata about each mood for the AI to reason about intensity."""
         metadata = []
         for mood_name in self.available_moods:
-            # Count media files associated with this mood
-            mood_images = [f.name for f in self.available_images if mood_name.lower() in f.name.lower()]
-            mood_videos = [f.name for f in self.available_videos if mood_name.lower() in f.name.lower()]
-            mood_audio = [f.name for f in self.available_audio if mood_name.lower() in f.name.lower()]
+            # Count media files associated with this mood (filenames are already strings)
+            mood_images = [f for f in self.available_images if mood_name.lower() in f.lower()]
+            mood_videos = [f for f in self.available_videos if mood_name.lower() in f.lower()]
+            mood_audio = [f for f in self.available_audio if mood_name.lower() in f.lower()]
 
             # Get captions if available
             captions = []
