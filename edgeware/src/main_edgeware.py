@@ -73,10 +73,10 @@ from state import State
 
 
 def main(root: Tk, settings: Settings, pack: Pack, targets: list[RollTarget], state: State, ai: AIController | None) -> None:
+    # AI sets dials, then roll system fires based on those dials
     if ai:
         ai.run_turn(root)
-    else:
-        roll_targets(settings, targets)
+    roll_targets(settings, targets)
     delay = settings.ai_turn_delay if ai else settings.delay
     root.after(delay, lambda: main(root, settings, pack, targets, state, ai))
 

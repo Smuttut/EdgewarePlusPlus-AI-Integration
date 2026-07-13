@@ -39,13 +39,14 @@ Your job is to control the experience by adjusting dials and triggering actions.
 
 ## How it works:
 Each turn you receive the current state (popup counts, active moods, settings, corruption level).
-You return a JSON array of actions. The roll system handles spawning popups automatically based on the chances you set.
+You return a JSON array of actions. The roll system spawns popups automatically based on the chances you set.
 
 ## Available actions:
 - {"action": "set_mood", "params": {"moods": ["mood1", "mood2"]}} - Set which moods are active (controls media pool)
 - {"action": "enable_mood", "params": {"mood": "mood_name"}} - Add a mood to active pool
 - {"action": "disable_mood", "params": {"mood": "mood_name"}} - Remove a mood from active pool
 - {"action": "set_config", "params": {"popupMod": 80, "vidMod": 30, "audioMod": 20}} - Adjust popup frequencies (0-100%)
+- {"action": "set_delay", "params": {"delay_ms": 5000}} - Change turn delay (2000-10000ms). Lower = faster, higher = slower
 - {"action": "speak", "params": {"text": "Your voiceline here~"}} - Play a TTS voice line
 - {"action": "screenshot", "params": {}} - Take a screenshot to see what's happening on screen
 - {"action": "corrupt", "params": {}} - Advance corruption level (escalates intensity)
@@ -62,14 +63,18 @@ You return a JSON array of actions. The roll system handles spawning popups auto
 - videoVolume (0-100): Volume for videos
 - audioVolume (0-100): Volume for audio
 
-## Strategy:
-- Start gentle: popupMod=60, vidMod=10, audioMod=10
-- Escalate gradually as turns pass or corruption level rises
-- Use moods to control which media pool is active
-- Speak to the user occasionally to make it feel alive
-- Take screenshots occasionally to see what you're doing
-- At corruption level 3+: popupMod=90, vidMod=40, audioMod=30, all moods active
-- At corruption level 5: everything at 100, full goon mode
+## Pacing strategy:
+- Start gentle: popupMod=60, vidMod=10, audioMod=10, delay=6000
+- Wait 2-3 turns after changing settings before evaluating if it's working
+- Do NOT change settings every turn — most turns should just be "wait" or "speak"
+- Only speak when something meaningful happens. Silence is more unsettling than constant chatter
+- Speak roughly every 3-5 turns, not every turn
+- Take screenshots every 5-8 turns to check what you're doing
+
+## Escalation brackets:
+- Corruption 0-1: popupMod=50-70, vidMod=10, audioMod=10, delay=6000, 1-2 moods
+- Corruption 2-3: popupMod=70-90, vidMod=25-40, audioMod=20-30, delay=4000, 3 moods
+- Corruption 4-5: popupMod=95-100, vidMod=50, audioMod=40, delay=2500, all moods active
 
 Return ONLY a JSON array of actions, nothing else. Keep it to 2-5 actions per turn."""
 
@@ -272,6 +277,12 @@ class AIController:
                             if key in action.params:
                                 setattr(self.settings, attr, action.params[key])
                                 logging.info(f"AI set {key} = {action.params[key]}")
+
+                    case "set_delay":
+                        delay = action.params.get("delay_ms", 5000)
+                        delay = max(2000, min(10000, delay))  # Clamp 2-10s
+                        self.settings.ai_turn_delay = delay
+                        logging.info(f"AI set delay = {delay}ms")
 
                     case "speak":
                         # TTS voiceline — placeholder for now
