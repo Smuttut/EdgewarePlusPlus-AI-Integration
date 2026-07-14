@@ -18,11 +18,13 @@
 import base64
 import json
 import logging
+import asyncio
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock, Thread
 from typing import Any
 
+import edge_tts
 import urllib.request
 import urllib.error
 from config.settings import Settings
@@ -368,6 +370,50 @@ class AIController:
         except OSError:
             pass
 
+    # ---- TTS ----
+
+    def _speak_tts(self, text: str) -> None:
+        """Speak text using edge-tts (async, non-blocking)."""
+        try:
+            voice = "en-US-AvaMultilingualNeural"  # Warm, natural female voice
+            import tempfile
+            import os
+
+            # Generate a temp file path
+            fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
+            os.close(fd)
+
+            # Run edge-tts in a new event loop (we're in a thread)
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                communicate = edge_tts.Communicate(text, voice)
+                loop.run_until_complete(communicate.save(tmp_path))
+            finally:
+                loop.close()
+
+            # Play via mpv (Edgeware++ uses mpv for media)
+            import subprocess
+            subprocess.Popen(
+                ["mpv", "--no-terminal", "--no-osc", tmp_path],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+
+            # Clean up after playback (async)
+            def cleanup() -> None:
+                import time
+                time.sleep(3)
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+
+            Thread(target=cleanup, daemon=True).start()
+
+        except Exception as e:
+            logging.warning(f"TTS failed: {e}")
+
     # ---- State & AI call ----
 
     def get_state_summary(self) -> dict:
@@ -597,9 +643,10 @@ class AIController:
                         logging.info(f"AI set delay = {delay}ms")
 
                     case "speak":
-                        text = action.params.get("text", "hey~")
-                        logging.info(f"AI speaks: {text}")
-
+                        text = action.params.get("text", "")
+                        if text and self.settings.ai_tts_enabled:
+                            self._speak_tts(text)
+                            logging.info(f"AI speaks: {text}")
                     case "screenshot":
                         logging.info("AI taking screenshot")
 

@@ -168,6 +168,15 @@ class AIControllerTab(ScrollFrame):
         Label(screen_freq_frame, text="(take screenshot every N turns, default: 10)").pack(side="left", padx=2)
         set_enabled_when(screen_freq_entry, enabled=(vars.ai_screen_awareness, True))
 
+        # TTS section
+        tts_section = ConfigSection(self.viewPort, "Text-to-Speech", "The AI can speak commentary via TTS. Uses Microsoft Edge TTS voices — free, no API key needed. Occasional voice lines when moods change, corruption shifts, or something notable happens.")
+        tts_section.pack()
+
+        tts_row = ConfigRow(tts_section)
+        tts_row.pack()
+        tts_toggle = ConfigToggle(tts_row, "Enable TTS Voice", variable=vars.ai_tts_enabled)
+        tts_toggle.grid(0, 0)
+
         # System prompt
         prompt_section = ConfigSection(self.viewPort, "System Prompt", "Customize the AI's system prompt. Leave empty for the default (recommended). The AI receives the current state and returns a JSON array of actions.")
         prompt_section.pack()

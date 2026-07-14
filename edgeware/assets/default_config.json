@@ -111,10 +111,11 @@
   "aiMaxActions": 5,
   "aiSystemPrompt": "",
   "aiTurnDelay": 3000,
-  "aiVisionEnabled": 0,
+  "aiVisionEnabled": 1,
   "aiVisionFrequency": 5,
   "aiVisionPreAnalysis": 1,
   "aiVisionSamples": 2,
-  "aiScreenAwareness": 0,
-  "aiScreenFrequency": 10
+  "aiScreenAwareness": 1,
+  "aiScreenFrequency": 10,
+  "aiTtsEnabled": 1
 }
