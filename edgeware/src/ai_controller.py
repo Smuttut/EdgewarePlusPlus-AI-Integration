@@ -34,6 +34,18 @@ class AIAction:
     params: dict[str, Any] = field(default_factory=dict)
 
 
+# Max ceilings per corruption level. AI can go lower but not higher.
+# Keys: popupMod, vidMod, audioMod, promptMod, capPopChance, denialChance, notificationChance, videoVolume, audioVolume, delay_ms
+CORRUPTION_CEILINGS = {
+    0: {"popupMod": 40, "vidMod": 0, "audioMod": 0, "promptMod": 0, "capPopChance": 0, "denialChance": 0, "notificationChance": 0, "videoVolume": 50, "audioVolume": 50, "delay_ms": 10000},
+    1: {"popupMod": 60, "vidMod": 15, "audioMod": 0, "promptMod": 10, "capPopChance": 0, "denialChance": 10, "notificationChance": 5, "videoVolume": 50, "audioVolume": 50, "delay_ms": 8000},
+    2: {"popupMod": 80, "vidMod": 30, "audioMod": 25, "promptMod": 20, "capPopChance": 15, "denialChance": 20, "notificationChance": 10, "videoVolume": 60, "audioVolume": 60, "delay_ms": 6000},
+    3: {"popupMod": 90, "vidMod": 40, "audioMod": 35, "promptMod": 30, "capPopChance": 30, "denialChance": 30, "notificationChance": 20, "videoVolume": 70, "audioVolume": 70, "delay_ms": 5000},
+    4: {"popupMod": 95, "vidMod": 50, "audioMod": 45, "promptMod": 40, "capPopChance": 40, "denialChance": 50, "notificationChance": 30, "videoVolume": 80, "audioVolume": 80, "delay_ms": 4000},
+    5: {"popupMod": 100, "vidMod": 60, "audioMod": 60, "promptMod": 50, "capPopChance": 60, "denialChance": 80, "notificationChance": 50, "videoVolume": 100, "audioVolume": 100, "delay_ms": 3000},
+}
+
+
 DEFAULT_SYSTEM_PROMPT = """You are an AI controller for Edgeware++, a popup goon program.
 Your job is to control the experience by adjusting dials and triggering actions.
 
@@ -59,22 +71,33 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 - audioMod (0-100): Audio play chance per roll
 - promptMod (0-100): Prompt chance per roll
 - capPopChance (0-100): Subliminal/hypno chance per roll
+- denialChance (0-100): Denial overlay chance (adds filters/text to popups)
 - notificationChance (0-100): Notification chance per roll
 - videoVolume (0-100): Volume for videos
 - audioVolume (0-100): Volume for audio
 
+## Corruption level ceilings (you cannot exceed these):
+- Level 0: popupMod≤40, no video/audio/captions/hypno/denial, delay=10s. Just lazy images.
+- Level 1: popupMod≤60, vidMod≤15, audioMod=0, denialChance≤10, delay=8s. Lazy images + occasional video.
+- Level 2: popupMod≤80, vidMod≤30, audioMod≤25, capPopChance≤15, denialChance≤20, delay=6s. Add captions + hypno.
+- Level 3: popupMod≤90, vidMod≤40, audioMod≤35, capPopChance≤30, denialChance≤30, delay=5s. Ramp everything up.
+- Level 4: popupMod≤95, vidMod≤50, audioMod≤45, capPopChance≤40, denialChance≤50, delay=4s. Heavy goon mode.
+- Level 5: popupMod≤100, vidMod≤60, audioMod≤60, capPopChance≤60, denialChance≤80, delay=3s. Full chaos.
+
+## Mood strategy:
+- Start with the lightest mood (usually "default")
+- As corruption rises, add more intense moods
+- At high corruption levels, DISABLE the lightest moods — the user doesn't need teasing anymore
+- Exception: occasionally sprinkle a light mood for variety/denial, then switch back
+- Use mood names as hints: "red" > "blue" > "default", "furry" > "normal", "goon" > base
+- When you change moods, ALWAYS send a speak action describing the change
+
 ## Pacing strategy:
-- Start gentle: popupMod=60, vidMod=10, audioMod=10, delay=6000
 - Wait 2-3 turns after changing settings before evaluating if it's working
 - Do NOT change settings every turn — most turns should just be "wait" or "speak"
-- Only speak when something meaningful happens. Silence is more unsettling than constant chatter
+- Speak when moods change, corruption changes, or when something notable happens
 - Speak roughly every 3-5 turns, not every turn
 - Take screenshots every 5-8 turns to check what you're doing
-
-## Escalation brackets:
-- Corruption 0-1: popupMod=50-70, vidMod=10, audioMod=10, delay=6000, 1-2 moods
-- Corruption 2-3: popupMod=70-90, vidMod=25-40, audioMod=20-30, delay=4000, 3 moods
-- Corruption 4-5: popupMod=95-100, vidMod=50, audioMod=40, delay=2500, all moods active
 
 Return ONLY a JSON array of actions, nothing else. Keep it to 2-5 actions per turn."""
 
@@ -97,8 +120,13 @@ class AIController:
         # Mood metadata: count media per mood for intensity inference
         self.mood_metadata = self._build_mood_metadata()
 
+        # Track previous moods for change detection
+        self._previous_moods = set(self.pack.active_moods) if self.pack.active_moods else set()
+
         # Screenshot storage
         self.last_screenshot = None
+
+        logging.info(f"AI Controller initialized: {len(self.available_images)} images, {len(self.available_videos)} videos, {len(self.available_audio)} audio, {len(self.available_moods)} moods")
 
     def _build_mood_metadata(self) -> list[dict]:
         """Build metadata about each mood for the AI to reason about intensity."""
@@ -147,6 +175,7 @@ class AIController:
                 "audioMod": self.settings.audio_chance,
                 "promptMod": self.settings.prompt_chance,
                 "subliminalChance": self.settings.subliminal_chance,
+                "denialChance": self.settings.denial_chance,
                 "notificationChance": self.settings.notification_chance,
                 "videoVolume": self.settings.video_volume,
                 "audioVolume": self.settings.audio_volume,
@@ -232,12 +261,41 @@ class AIController:
 
         return parsed
 
+    def _apply_ceilings(self, actions: list[AIAction]) -> list[AIAction]:
+        """Enforce corruption level ceilings on config values."""
+        level = self.state.corruption_level
+        # Clamp to max level 5
+        ceiling = CORRUPTION_CEILINGS[min(level, 5)]
+
+        for action in actions:
+            if action.action == "set_config":
+                for key, max_val in ceiling.items():
+                    if key in action.params:
+                        if action.params[key] > max_val:
+                            logging.info(f"AI ceiling: {key}={action.params[key]} → {max_val} (level {level})")
+                            action.params[key] = max_val
+                # Also set denialChance if not specified
+                if "denialChance" not in action.params and ceiling["denialChance"] > 0:
+                    # Don't force denialChance, just allow it
+                    pass
+
+            if action.action == "set_delay":
+                delay = action.params.get("delay_ms", 5000)
+                if delay < ceiling["delay_ms"]:
+                    # Actually lower delay is fine, but let's allow it
+                    pass
+
+        return actions
+
     def execute_actions(self, root, actions: list[AIAction]) -> None:
         """Execute a list of AI actions."""
         from features.audio import play_audio
         from features.corruption import update_corruption_level
         from features.misc import open_web, send_notification
         from os_utils import set_wallpaper
+
+        # Apply corruption ceilings before executing
+        actions = self._apply_ceilings(actions)
 
         for action in actions:
             try:
@@ -249,17 +307,17 @@ class AIController:
                         for mood in moods:
                             if mood in self.pack.allowed_moods:
                                 mood_set.add(mood)
-                        self.pack.active_moods = mood_set
+                        self._set_active_moods(mood_set)
 
                     case "enable_mood":
                         mood = action.params.get("mood")
                         if mood and mood in self.pack.allowed_moods:
-                            self.pack.active_moods.add(mood)
+                            self._add_mood(mood)
 
                     case "disable_mood":
                         mood = action.params.get("mood")
                         if mood and mood in self.pack.active_moods:
-                            self.pack.active_moods.remove(mood)
+                            self._remove_mood(mood)
 
                     case "set_config":
                         # Adjust popup frequencies and settings on the fly
@@ -269,6 +327,7 @@ class AIController:
                             "audioMod": "audio_chance",
                             "promptMod": "prompt_chance",
                             "capPopChance": "subliminal_chance",
+                            "denialChance": "denial_chance",
                             "notificationChance": "notification_chance",
                             "videoVolume": "video_volume",
                             "audioVolume": "audio_volume",
@@ -295,16 +354,48 @@ class AIController:
 
                     case "corrupt":
                         update_corruption_level(self.settings, self.pack, self.state)
+                        logging.info(f"AI advanced corruption to level {self.state.corruption_level}")
 
                     case "close_popups":
                         for popup in self.state.popups.copy():
                             popup.close()
+                        logging.info("AI closed all popups")
 
                     case "wait":
                         pass  # Do nothing
 
             except Exception as e:
                 logging.warning(f"AI action '{action.action}' failed: {e}")
+
+    def _set_active_moods(self, mood_set) -> None:
+        """Set active moods and log the change."""
+        old = set(self.pack.active_moods) if self.pack.active_moods else set()
+        new = set(mood_set)
+        self.pack.active_moods = mood_set
+        self._previous_moods = new
+
+        added = new - old
+        removed = old - new
+        if added or removed:
+            log_parts = []
+            if added:
+                log_parts.append(f"+{','.join(added)}")
+            if removed:
+                log_parts.append(f"-{','.join(removed)}")
+            logging.info(f"AI mood change: {' | '.join(log_parts)} → active: {list(new)}")
+
+    def _add_mood(self, mood: str) -> None:
+        """Add a mood and log the change."""
+        old = set(self.pack.active_moods) if self.pack.active_moods else set()
+        self.pack.active_moods.add(mood)
+        self._previous_moods = set(self.pack.active_moods)
+        logging.info(f"AI mood change: +{mood} → active: {list(self.pack.active_moods)}")
+
+    def _remove_mood(self, mood: str) -> None:
+        """Remove a mood and log the change."""
+        self.pack.active_moods.discard(mood)
+        self._previous_moods = set(self.pack.active_moods)
+        logging.info(f"AI mood change: -{mood} → active: {list(self.pack.active_moods)}")
 
     def run_turn(self, root) -> None:
         """Run one AI turn: query the API and execute actions."""
