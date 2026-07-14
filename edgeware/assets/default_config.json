@@ -110,5 +110,11 @@
   "aiMaxTokens": 1024,
   "aiMaxActions": 5,
   "aiSystemPrompt": "",
-  "aiTurnDelay": 3000
+  "aiTurnDelay": 3000,
+  "aiVisionEnabled": 0,
+  "aiVisionFrequency": 5,
+  "aiVisionPreAnalysis": 1,
+  "aiVisionSamples": 2,
+  "aiScreenAwareness": 0,
+  "aiScreenFrequency": 10
 }

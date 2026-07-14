@@ -223,6 +223,13 @@ CONFIG_ITEMS = {
     "ai_max_actions": Item("aiMaxActions", NONNEGATIVE, IntVar, int),
     "ai_system_prompt": Item("aiSystemPrompt", STRING, StringVar, str),
     "ai_turn_delay": Item("aiTurnDelay", NONNEGATIVE, IntVar, int),
+    # AI Vision
+    "ai_vision_enabled": Item("aiVisionEnabled", BOOLEAN, BooleanVar, bool),
+    "ai_vision_frequency": Item("aiVisionFrequency", NONNEGATIVE, IntVar, int),
+    "ai_vision_pre_analysis": Item("aiVisionPreAnalysis", BOOLEAN, BooleanVar, bool),
+    "ai_vision_samples": Item("aiVisionSamples", NONNEGATIVE, IntVar, int),
+    "ai_screen_awareness": Item("aiScreenAwareness", BOOLEAN, BooleanVar, bool),
+    "ai_screen_frequency": Item("aiScreenFrequency", NONNEGATIVE, IntVar, int),
 }
 # fmt: on
 

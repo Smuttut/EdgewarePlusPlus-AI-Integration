@@ -115,6 +115,59 @@ class AIControllerTab(ScrollFrame):
         Label(delay_frame, text="(time between AI turns, also controls popup delay)").pack(side="left", padx=2)
         set_enabled_when(delay_entry, enabled=(vars.ai_enabled, True))
 
+        # Vision Analysis section
+        vision_section = ConfigSection(self.viewPort, "Vision Analysis", "Let the AI see what's happening. Analyzes displayed images for mood classification and screen awareness for reactive commentary. Requires a vision-capable model (e.g. qwen3, llama3.2, gpt-4o). Runs asynchronously — does not block popups.")
+        vision_section.pack()
+
+        # Vision toggle
+        vision_row = ConfigRow(vision_section)
+        vision_row.pack()
+        vision_toggle = ConfigToggle(vision_row, "Enable Vision Analysis", variable=vars.ai_vision_enabled)
+        vision_toggle.grid(0, 0)
+
+        # Vision frequency
+        vision_freq_frame = Frame(vision_section)
+        vision_freq_frame.pack(fill="x", pady=2)
+        Label(vision_freq_frame, text="Live analysis frequency (turns):").pack(side="left", padx=2)
+        vision_freq_entry = Entry(vision_freq_frame, textvariable=vars.ai_vision_frequency, width=8)
+        vision_freq_entry.pack(side="left", padx=2)
+        Label(vision_freq_frame, text="(analyze current image every N turns, default: 5)").pack(side="left", padx=2)
+        set_enabled_when(vision_freq_entry, enabled=(vars.ai_vision_enabled, True))
+
+        # Pre-analysis toggle
+        pre_row = ConfigRow(vision_section)
+        pre_row.pack()
+        pre_toggle = ConfigToggle(pre_row, "Pre-analysis at startup", variable=vars.ai_vision_pre_analysis)
+        pre_toggle.grid(0, 0)
+
+        # Pre-analysis samples
+        samples_frame = Frame(vision_section)
+        samples_frame.pack(fill="x", pady=2)
+        Label(samples_frame, text="Pre-analysis samples per mood:").pack(side="left", padx=2)
+        samples_entry = Entry(samples_frame, textvariable=vars.ai_vision_samples, width=8)
+        samples_entry.pack(side="left", padx=2)
+        Label(samples_frame, text="(analyze N sample images per mood at startup, default: 2)").pack(side="left", padx=2)
+        set_enabled_when(samples_entry, enabled=(vars.ai_vision_pre_analysis, True))
+
+        # Screen Awareness section
+        screen_section = ConfigSection(self.viewPort, "Screen Awareness", "The AI takes periodic screenshots of your desktop to see what's happening. Can detect if you're ignoring popups and reactively crank up intensity as a playful tease.")
+        screen_section.pack()
+
+        # Screen awareness toggle
+        screen_row = ConfigRow(screen_section)
+        screen_row.pack()
+        screen_toggle = ConfigToggle(screen_row, "Enable Screen Awareness", variable=vars.ai_screen_awareness)
+        screen_toggle.grid(0, 0)
+
+        # Screen frequency
+        screen_freq_frame = Frame(screen_section)
+        screen_freq_frame.pack(fill="x", pady=2)
+        Label(screen_freq_frame, text="Screen check frequency (turns):").pack(side="left", padx=2)
+        screen_freq_entry = Entry(screen_freq_frame, textvariable=vars.ai_screen_frequency, width=8)
+        screen_freq_entry.pack(side="left", padx=2)
+        Label(screen_freq_frame, text="(take screenshot every N turns, default: 10)").pack(side="left", padx=2)
+        set_enabled_when(screen_freq_entry, enabled=(vars.ai_screen_awareness, True))
+
         # System prompt
         prompt_section = ConfigSection(self.viewPort, "System Prompt", "Customize the AI's system prompt. Leave empty for the default (recommended). The AI receives the current state and returns a JSON array of actions.")
         prompt_section.pack()

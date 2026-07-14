@@ -15,9 +15,12 @@
 # You should have received a copy of the License along with Edgeware++.
 # If not, see <https://www.gnu.org/licenses/>.
 
+import base64
 import json
 import logging
 from dataclasses import dataclass, field
+from pathlib import Path
+from threading import Lock, Thread
 from typing import Any
 
 import urllib.request
@@ -35,7 +38,6 @@ class AIAction:
 
 
 # Corruption system is 1-indexed (1-6). Max ceilings per level.
-# Keys: popupMod, vidMod, audioMod, promptMod, capPopChance, denialChance, notificationChance, videoVolume, audioVolume, delay_ms
 CORRUPTION_CEILINGS = {
     1: {"popupMod": 40, "vidMod": 0, "audioMod": 0, "promptMod": 0, "capPopChance": 0, "denialChance": 0, "notificationChance": 0, "videoVolume": 50, "audioVolume": 50, "delay_ms": 10000},
     2: {"popupMod": 60, "vidMod": 15, "audioMod": 0, "promptMod": 10, "capPopChance": 0, "denialChance": 10, "notificationChance": 5, "videoVolume": 50, "audioVolume": 50, "delay_ms": 8000},
@@ -46,6 +48,22 @@ CORRUPTION_CEILINGS = {
 }
 
 MAX_CORRUPTION_LEVEL = 6
+
+
+VISION_IMAGE_PROMPT = """Describe this image in 1-2 sentences. Focus on:
+1. The mood/atmosphere (lazy, intense, playful, etc.)
+2. What's happening (pose, expression, action)
+3. What's sexy/appealing about it
+
+Return ONLY a JSON object like: {"description": "...", "mood_hints": ["tag1", "tag2"]}"""
+
+VISION_SCREEN_PROMPT = """Describe this desktop screenshot. Count visible popups, note any open webpages or apps, and describe the overall state. Is the screen busy or mostly empty?
+
+Return ONLY a JSON object like: {"popup_count": N, "description": "...", "busy_level": "empty/medium/full", "notes": "..."}"""
+
+VISION_PRE_ANALYSIS_PROMPT = """Analyze this image and estimate its intensity level (1-6, where 1=lazy/relaxed, 6=intense/heavy). Consider: pose, expression, clothing, atmosphere.
+
+Return ONLY a JSON object like: {"intensity": N, "description": "...", "tags": ["tag1", "tag2"]}"""
 
 
 DEFAULT_SYSTEM_PROMPT = """You are an AI controller for Edgeware++, a popup goon program.
@@ -87,12 +105,19 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 - Level 6: popupMod≤100, vidMod≤60, audioMod≤60, capPopChance≤60, denialChance≤80, delay=3s. Full chaos.
 
 ## Mood strategy:
-- Start with the lightest mood (usually "default")
+- Start with the lightest mood
 - As corruption rises, add more intense moods
 - At high corruption levels (4+), DISABLE the lightest moods — the user doesn't need teasing anymore
 - Exception: occasionally sprinkle a light mood for variety/denial, then switch back
 - Use mood names as hints: "red" > "blue" > "default", "furry" > "normal", "goon" > base
 - When you change moods, ALWAYS send a speak action describing the change
+
+## Vision analysis:
+You will receive vision analysis results when available. Use them to:
+- Confirm if the current mood matches what's being shown
+- Detect if the user is ignoring popups (screen awareness)
+- Occasionally speak about what you see (every 4-6 vision analyses)
+- If screen is mostly empty and user seems to be ignoring popups, crank settings high for 1 turn as a "burst"
 
 ## Pacing strategy:
 - Wait 3-5 turns after changing settings before evaluating if it's working
@@ -126,8 +151,13 @@ class AIController:
         # Track previous moods for change detection
         self._previous_moods = set(self.pack.active_moods) if self.pack.active_moods else set()
 
-        # Screenshot storage
-        self.last_screenshot = None
+        # Vision state
+        self.vision_lock = Lock()
+        self.last_image_description = None
+        self.last_screen_description = None
+        self.pre_analysis_cache: dict[str, Any] = {}
+        self._last_displayed_image = None
+        self._vision_turns_since_last = 0
 
         # Set default delay based on starting corruption level
         start_level = max(1, min(self.state.corruption_level, MAX_CORRUPTION_LEVEL))
@@ -137,21 +167,24 @@ class AIController:
         logging.info(f"AI Controller initialized: {len(self.available_images)} images, {len(self.available_videos)} videos, {len(self.available_audio)} audio, {len(self.available_moods)} moods")
         logging.info(f"Corruption levels available: {len(pack.corruption_levels)} (max AI level: {MAX_CORRUPTION_LEVEL})")
 
+        # Run pre-analysis if vision is enabled
+        if self.settings.ai_vision_enabled and self.settings.ai_vision_pre_analysis:
+            logging.info("Running pre-analysis of all moods...")
+            Thread(target=self._run_pre_analysis, daemon=True).start()
+
     def _build_mood_metadata(self) -> list[dict]:
         """Build metadata about each mood for the AI to reason about intensity."""
         metadata = []
         for mood_name in self.available_moods:
-            # Count media files associated with this mood (filenames are already strings)
             mood_images = [f for f in self.available_images if mood_name.lower() in f.lower()]
             mood_videos = [f for f in self.available_videos if mood_name.lower() in f.lower()]
             mood_audio = [f for f in self.available_audio if mood_name.lower() in f.lower()]
 
-            # Get captions if available
             captions = []
             if mood_name in [m.name for m in self.pack.index.moods]:
                 mood_obj = next((m for m in self.pack.index.moods if m.name == mood_name), None)
                 if mood_obj:
-                    captions = mood_obj.captions[:3]  # Sample up to 3 captions
+                    captions = mood_obj.captions[:3]
 
             metadata.append({
                 "name": mood_name,
@@ -162,9 +195,181 @@ class AIController:
             })
         return metadata
 
-    def get_state_summary(self) -> str:
+    # ---- Vision helpers ----
+
+    def _encode_image(self, image_path: str | Path) -> str | None:
+        """Encode an image file as base64 string."""
+        try:
+            with open(image_path, "rb") as f:
+                return base64.b64encode(f.read()).decode("utf-8")
+        except (OSError, IOError) as e:
+            logging.warning(f"Failed to encode image {image_path}: {e}")
+            return None
+
+    def _capture_screen(self) -> str | None:
+        """Take a screenshot of the desktop and return a temp file path."""
+        try:
+            from PIL import ImageGrab
+            img = ImageGrab.grab()
+            # Save to temp file
+            import tempfile
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+                img.save(tmp, "PNG")
+                return tmp.name
+        except Exception as e:
+            logging.warning(f"Failed to capture screen: {e}")
+            return None
+
+    def _query_vision(self, image_path: str | Path, prompt: str) -> dict | None:
+        """Send an image + prompt to the vision model and return parsed JSON."""
+        api_url = self.settings.ai_api_url
+        api_key = self.settings.ai_api_key
+        model = self.settings.ai_model
+
+        # Encode image
+        base64_img = self._encode_image(image_path)
+        if not base64_img:
+            return None
+
+        # Build vision message
+        messages = [
+            {"role": "system", "content": prompt},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Analyze this image:"},
+                    {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{base64_img}"}},
+                ],
+            },
+        ]
+
+        try:
+            data = json.dumps({
+                "model": model,
+                "messages": messages,
+                "temperature": 0.3,  # Lower temp for consistent analysis
+                "max_tokens": 512,
+                "response_format": {"type": "json_object"},
+                "chat_template_kwargs": {"enable_thinking": False},
+            }).encode("utf-8")
+
+            req = urllib.request.Request(
+                api_url,
+                data=data,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {api_key}" if api_key else "",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                result = json.loads(resp.read().decode("utf-8"))
+
+            content = result["choices"][0]["message"]["content"].strip()
+            # Parse JSON
+            for marker in ["```json", "```JSON", "```"]:
+                content = content.replace(marker, "")
+            content = content.strip()
+            return json.loads(content)
+
+        except (urllib.error.URLError, json.JSONDecodeError, KeyError, IndexError, TimeoutError, OSError) as e:
+            logging.warning(f"Vision query failed: {e}")
+            return None
+
+    # ---- Pre-analysis (startup) ----
+
+    def _run_pre_analysis(self) -> None:
+        """Analyze sample images from each mood at startup."""
+        samples = self.settings.ai_vision_samples or 2
+        for mood_name in self.available_moods:
+            mood_images = [f for f in self.available_images if mood_name.lower() in f.lower()]
+            if not mood_images:
+                continue
+
+            # Pick sample images (first N available)
+            sample_paths = []
+            for img_name in mood_images[:samples]:
+                img_path = self.pack.paths.image / img_name
+                if img_path.exists():
+                    sample_paths.append(str(img_path))
+
+            if not sample_paths:
+                continue
+
+            # Analyze each sample
+            intensities = []
+            descriptions = []
+            tags = []
+            for img_path in sample_paths:
+                result = self._query_vision(img_path, VISION_PRE_ANALYSIS_PROMPT)
+                if result:
+                    intensities.append(result.get("intensity", 3))
+                    descriptions.append(result.get("description", ""))
+                    tags.extend(result.get("tags", []))
+
+            # Build cache entry
+            avg_intensity = sum(intensities) // len(intensities) if intensities else 3
+            self.pre_analysis_cache[mood_name] = {
+                "description": " | ".join(descriptions) if descriptions else "Unknown",
+                "image_count": len(mood_images),
+                "video_count": len([f for f in self.available_videos if mood_name.lower() in f.lower()]),
+                "avg_intensity": avg_intensity,
+                "suggested_corruption_level": max(1, min(6, avg_intensity)),
+                "tags": list(set(tags))[:5],  # Deduplicate, limit to 5
+            }
+            logging.info(f"Pre-analysis: mood '{mood_name}' — intensity {avg_intensity}, {len(mood_images)} images")
+
+        logging.info(f"Pre-analysis complete: {len(self.pre_analysis_cache)} moods analyzed")
+
+    # ---- Live analysis (async, every N turns) ----
+
+    def _run_live_analysis(self) -> None:
+        """Analyze the currently displayed image."""
+        if not self._last_displayed_image:
+            return
+
+        img_path = self.pack.paths.image / self._last_displayed_image
+        if not img_path.exists():
+            return
+
+        result = self._query_vision(str(img_path), VISION_IMAGE_PROMPT)
+        if result:
+            with self.vision_lock:
+                self.last_image_description = {
+                    "description": result.get("description", ""),
+                    "mood_hints": result.get("mood_hints", []),
+                }
+            logging.info(f"Live vision: {result.get('description', '')[:80]}")
+
+    # ---- Screen awareness (async, every N turns) ----
+
+    def _run_screen_analysis(self) -> None:
+        """Take a screenshot and analyze the desktop state."""
+        screen_path = self._capture_screen()
+        if not screen_path:
+            return
+
+        result = self._query_vision(screen_path, VISION_SCREEN_PROMPT)
+        if result:
+            with self.vision_lock:
+                self.last_screen_description = {
+                    "popup_count": result.get("popup_count", 0),
+                    "description": result.get("description", ""),
+                    "busy_level": result.get("busy_level", "unknown"),
+                    "notes": result.get("notes", ""),
+                }
+            logging.info(f"Screen awareness: {result.get('busy_level', 'unknown')} — {result.get('notes', '')[:60]}")
+
+        # Clean up temp file
+        try:
+            Path(screen_path).unlink()
+        except OSError:
+            pass
+
+    # ---- State & AI call ----
+
+    def get_state_summary(self) -> dict:
         """Get a JSON-serializable summary of the current state for the AI."""
-        return {
+        state = {
             "turn": self.turn_count,
             "popup_count": self.state.popup_number,
             "video_count": self.state.video_number,
@@ -192,6 +397,17 @@ class AIController:
             },
         }
 
+        # Add vision results if available
+        if self.settings.ai_vision_enabled:
+            with self.vision_lock:
+                state["vision"] = {
+                    "last_image_description": self.last_image_description,
+                    "last_screen_description": self.last_screen_description,
+                    "pre_analysis_cache": self.pre_analysis_cache,
+                }
+
+        return state
+
     def call_ai(self) -> list[AIAction]:
         """Call the AI endpoint and return a list of actions."""
         api_url = self.settings.ai_api_url
@@ -207,11 +423,9 @@ class AIController:
             {"role": "user", "content": json.dumps(state_summary, indent=2)},
         ]
 
-        # Temperature: raw float (0.0-2.0)
         temperature = self.settings.ai_temperature
 
         try:
-            # Build request
             data = json.dumps({
                 "model": model,
                 "messages": messages,
@@ -243,15 +457,12 @@ class AIController:
 
     def _parse_actions(self, content: str, max_actions: int) -> list[AIAction]:
         """Parse the AI response into a list of AIAction objects."""
-        # Strip markdown code block markers (```json ... ```)
         for marker in ["```json", "```JSON", "```"]:
             content = content.replace(marker, "")
 
-        # Strip thinking/reasoning content — look for common markers
         for marker in ["Let me", "Thinking", "Reasoning", "Step", "Analyzing"]:
             idx = content.find(marker)
             if idx != -1:
-                # Find the closing bracket after the thinking
                 bracket_start = content.rfind("[", idx)
                 if bracket_start != -1:
                     content = content[bracket_start:]
@@ -259,7 +470,6 @@ class AIController:
 
         content = content.strip()
 
-        # Find ALL complete JSON arrays and try to parse them
         arrays = []
         depth = 0
         start = 0
@@ -273,15 +483,12 @@ class AIController:
                 if depth == 0:
                     arrays.append(content[start:i + 1])
 
-        # Try each array, prefer the last one (most likely the actual response)
         for arr_str in reversed(arrays):
-            # Remove trailing commas
             arr_str = arr_str.replace(",]", "]").replace("}}", "}")
             try:
                 actions = json.loads(arr_str)
                 break
             except json.JSONDecodeError:
-                # Remove all trailing commas
                 arr_str = arr_str.replace(",}", "}").replace(",]", "]")
                 try:
                     actions = json.loads(arr_str)
@@ -309,7 +516,6 @@ class AIController:
     def _apply_ceilings(self, actions: list[AIAction]) -> list[AIAction]:
         """Enforce corruption level ceilings on config values."""
         level = self.state.corruption_level
-        # Clamp to valid range (1-6)
         level = max(1, min(level, MAX_CORRUPTION_LEVEL))
         ceiling = CORRUPTION_CEILINGS[level]
 
@@ -323,7 +529,6 @@ class AIController:
 
             if action.action == "set_delay":
                 delay = action.params.get("delay_ms", 5000)
-                # Allow lower delay but enforce minimum
                 if delay < ceiling["delay_ms"] - 2000:
                     logging.info(f"AI ceiling: delay={delay}ms → {ceiling['delay_ms'] - 2000}ms (level {level})")
                     action.params["delay_ms"] = ceiling["delay_ms"] - 2000
@@ -337,7 +542,6 @@ class AIController:
         from features.misc import open_web, send_notification
         from os_utils import set_wallpaper
 
-        # Apply corruption ceilings before executing
         actions = self._apply_ceilings(actions)
 
         for action in actions:
@@ -363,7 +567,6 @@ class AIController:
                             self._remove_mood(mood)
 
                     case "set_config":
-                        # Adjust popup frequencies and settings on the fly
                         config_map = {
                             "popupMod": "image_chance",
                             "vidMod": "video_chance",
@@ -379,7 +582,6 @@ class AIController:
                             if key in action.params:
                                 setattr(self.settings, attr, action.params[key])
                                 logging.info(f"AI set {key} = {action.params[key]}")
-                        # Handle delay_ms inside set_config too (some models put it here)
                         if "delay_ms" in action.params:
                             delay = max(3000, min(12000, action.params["delay_ms"]))
                             self.settings.ai_turn_delay = delay
@@ -387,21 +589,18 @@ class AIController:
 
                     case "set_delay":
                         delay = action.params.get("delay_ms", 5000)
-                        delay = max(3000, min(12000, delay))  # Clamp 3-12s
+                        delay = max(3000, min(12000, delay))
                         self.settings.ai_turn_delay = delay
                         logging.info(f"AI set delay = {delay}ms")
 
                     case "speak":
-                        # TTS voiceline — placeholder for now
                         text = action.params.get("text", "hey~")
                         logging.info(f"AI speaks: {text}")
 
                     case "screenshot":
-                        # Take screenshot — placeholder for now
                         logging.info("AI taking screenshot")
 
                     case "corrupt":
-                        # Don't advance past max level
                         if self.state.corruption_level < MAX_CORRUPTION_LEVEL:
                             update_corruption_level(self.settings, self.pack, self.state)
                             logging.info(f"AI advanced corruption to level {self.state.corruption_level}")
@@ -414,13 +613,12 @@ class AIController:
                         logging.info("AI closed all popups")
 
                     case "wait":
-                        pass  # Do nothing
+                        pass
 
             except Exception as e:
                 logging.warning(f"AI action '{action.action}' failed: {e}")
 
     def _set_active_moods(self, mood_set) -> None:
-        """Set active moods and log the change."""
         old = set(self.pack.active_moods) if self.pack.active_moods else set()
         new = set(mood_set)
         self.pack.active_moods = mood_set
@@ -437,28 +635,41 @@ class AIController:
             logging.info(f"AI mood change: {' | '.join(log_parts)} → active: {list(new)}")
 
     def _add_mood(self, mood: str) -> None:
-        """Add a mood and log the change."""
         old = set(self.pack.active_moods) if self.pack.active_moods else set()
         self.pack.active_moods.add(mood)
         self._previous_moods = set(self.pack.active_moods)
         logging.info(f"AI mood change: +{mood} → active: {list(self.pack.active_moods)}")
 
     def _remove_mood(self, mood: str) -> None:
-        """Remove a mood and log the change."""
         self.pack.active_moods.discard(mood)
         self._previous_moods = set(self.pack.active_moods)
         logging.info(f"AI mood change: -{mood} → active: {list(self.pack.active_moods)}")
 
+    def set_last_displayed_image(self, image_name: str) -> None:
+        """Store the last displayed image name for vision analysis."""
+        self._last_displayed_image = image_name
+        self._vision_turns_since_last += 1
+
     def run_turn(self, root) -> None:
         """Run one AI turn: query the API and execute actions (background thread)."""
         self.turn_count += 1
-        from threading import Thread
         Thread(target=self._run_turn_thread, args=(root,), daemon=True).start()
 
     def run_turn_sync(self, root) -> None:
-        """Run one AI turn synchronously — blocks until AI responds and actions execute.
-        Use this so dials are set BEFORE roll_targets fires."""
+        """Run one AI turn synchronously — blocks until AI responds and actions execute."""
         self.turn_count += 1
+
+        # Trigger vision analysis if enabled and it's time
+        vision_freq = self.settings.ai_vision_frequency or 5
+        if self.settings.ai_vision_enabled and self._vision_turns_since_last >= vision_freq:
+            Thread(target=self._run_live_analysis, daemon=True).start()
+            self._vision_turns_since_last = 0
+
+        # Trigger screen awareness if enabled
+        screen_freq = self.settings.ai_screen_frequency or 10
+        if self.settings.ai_screen_awareness and self.turn_count % screen_freq == 0:
+            Thread(target=self._run_screen_analysis, daemon=True).start()
+
         actions = self.call_ai()
         if actions:
             logging.info(f"AI turn {self.turn_count}: {len(actions)} actions")
@@ -468,5 +679,4 @@ class AIController:
         actions = self.call_ai()
         if actions:
             logging.info(f"AI turn {self.turn_count}: {len(actions)} actions")
-            # Execute actions on the main thread
             root.after(0, lambda: self.execute_actions(root, actions))

@@ -77,6 +77,14 @@ def main(root: Tk, settings: Settings, pack: Pack, targets: list[RollTarget], st
         # Run AI turn synchronously so dials are set BEFORE rolling
         ai.run_turn_sync(root)
     roll_targets(settings, targets)
+
+    # Track last displayed image for vision analysis
+    if ai:
+        for popup in state.popups:
+            if hasattr(popup, 'media'):
+                ai.set_last_displayed_image(popup.media.name)
+                break
+
     delay = settings.ai_turn_delay if ai else settings.delay
     root.after(delay, lambda: main(root, settings, pack, targets, state, ai))
 
