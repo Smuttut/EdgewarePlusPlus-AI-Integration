@@ -73,9 +73,9 @@ from state import State
 
 
 def main(root: Tk, settings: Settings, pack: Pack, targets: list[RollTarget], state: State, ai: AIController | None) -> None:
-    # AI sets dials, then roll system fires based on those dials
     if ai:
-        ai.run_turn(root)
+        # Run AI turn synchronously so dials are set BEFORE rolling
+        ai.run_turn_sync(root)
     roll_targets(settings, targets)
     delay = settings.ai_turn_delay if ai else settings.delay
     root.after(delay, lambda: main(root, settings, pack, targets, state, ai))

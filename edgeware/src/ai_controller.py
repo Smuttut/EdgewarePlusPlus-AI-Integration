@@ -398,11 +398,19 @@ class AIController:
         logging.info(f"AI mood change: -{mood} → active: {list(self.pack.active_moods)}")
 
     def run_turn(self, root) -> None:
-        """Run one AI turn: query the API and execute actions."""
+        """Run one AI turn: query the API and execute actions (background thread)."""
         self.turn_count += 1
-        # Run the AI call in a background thread to avoid blocking the UI
         from threading import Thread
         Thread(target=self._run_turn_thread, args=(root,), daemon=True).start()
+
+    def run_turn_sync(self, root) -> None:
+        """Run one AI turn synchronously — blocks until AI responds and actions execute.
+        Use this so dials are set BEFORE roll_targets fires."""
+        self.turn_count += 1
+        actions = self.call_ai()
+        if actions:
+            logging.info(f"AI turn {self.turn_count}: {len(actions)} actions")
+            self.execute_actions(root, actions)
 
     def _run_turn_thread(self, root) -> None:
         actions = self.call_ai()
