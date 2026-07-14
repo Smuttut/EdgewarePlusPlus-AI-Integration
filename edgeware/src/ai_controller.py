@@ -129,6 +129,11 @@ class AIController:
         # Screenshot storage
         self.last_screenshot = None
 
+        # Set default delay based on starting corruption level
+        start_level = max(1, min(self.state.corruption_level, MAX_CORRUPTION_LEVEL))
+        self.settings.ai_turn_delay = CORRUPTION_CEILINGS[start_level]["delay_ms"]
+        logging.info(f"Starting corruption level: {self.state.corruption_level}, initial delay: {self.settings.ai_turn_delay}ms")
+
         logging.info(f"AI Controller initialized: {len(self.available_images)} images, {len(self.available_videos)} videos, {len(self.available_audio)} audio, {len(self.available_moods)} moods")
         logging.info(f"Corruption levels available: {len(pack.corruption_levels)} (max AI level: {MAX_CORRUPTION_LEVEL})")
 
@@ -212,6 +217,8 @@ class AIController:
                 "messages": messages,
                 "temperature": temperature,
                 "max_tokens": self.settings.ai_max_tokens,
+                "response_format": {"type": "json_object"},
+                "chat_template_kwargs": {"enable_thinking": False},
             }).encode("utf-8")
 
             req = urllib.request.Request(
@@ -236,18 +243,52 @@ class AIController:
 
     def _parse_actions(self, content: str, max_actions: int) -> list[AIAction]:
         """Parse the AI response into a list of AIAction objects."""
-        # Try to extract JSON from the response
-        content = content.strip()
-        if not content.startswith("["):
-            # Try to find JSON array in the text
-            start = content.rfind("[")
-            end = content.rfind("]") + 1
-            if start != -1 and end != 0:
-                content = content[start:end]
+        # Strip markdown code block markers (```json ... ```)
+        for marker in ["```json", "```JSON", "```"]:
+            content = content.replace(marker, "")
 
-        try:
-            actions = json.loads(content)
-        except json.JSONDecodeError:
+        # Strip thinking/reasoning content — look for common markers
+        for marker in ["Let me", "Thinking", "Reasoning", "Step", "Analyzing"]:
+            idx = content.find(marker)
+            if idx != -1:
+                # Find the closing bracket after the thinking
+                bracket_start = content.rfind("[", idx)
+                if bracket_start != -1:
+                    content = content[bracket_start:]
+                    break
+
+        content = content.strip()
+
+        # Find ALL complete JSON arrays and try to parse them
+        arrays = []
+        depth = 0
+        start = 0
+        for i, ch in enumerate(content):
+            if ch == "[":
+                if depth == 0:
+                    start = i
+                depth += 1
+            elif ch == "]":
+                depth -= 1
+                if depth == 0:
+                    arrays.append(content[start:i + 1])
+
+        # Try each array, prefer the last one (most likely the actual response)
+        for arr_str in reversed(arrays):
+            # Remove trailing commas
+            arr_str = arr_str.replace(",]", "]").replace("}}", "}")
+            try:
+                actions = json.loads(arr_str)
+                break
+            except json.JSONDecodeError:
+                # Remove all trailing commas
+                arr_str = arr_str.replace(",}", "}").replace(",]", "]")
+                try:
+                    actions = json.loads(arr_str)
+                    break
+                except json.JSONDecodeError:
+                    continue
+        else:
             logging.warning(f"Failed to parse AI response as JSON: {content[:100]}")
             return []
 
@@ -338,6 +379,11 @@ class AIController:
                             if key in action.params:
                                 setattr(self.settings, attr, action.params[key])
                                 logging.info(f"AI set {key} = {action.params[key]}")
+                        # Handle delay_ms inside set_config too (some models put it here)
+                        if "delay_ms" in action.params:
+                            delay = max(3000, min(12000, action.params["delay_ms"]))
+                            self.settings.ai_turn_delay = delay
+                            logging.info(f"AI set delay = {delay}ms")
 
                     case "set_delay":
                         delay = action.params.get("delay_ms", 5000)
