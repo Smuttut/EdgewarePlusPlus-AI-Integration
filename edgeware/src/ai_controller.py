@@ -159,6 +159,9 @@ class AIController:
         self._last_displayed_image = None
         self._vision_turns_since_last = 0
 
+        # Async guard — prevent concurrent AI turns
+        self._ai_turn_lock = Lock()
+
         # Set default delay based on starting corruption level
         start_level = max(1, min(self.state.corruption_level, MAX_CORRUPTION_LEVEL))
         self.settings.ai_turn_delay = CORRUPTION_CEILINGS[start_level]["delay_ms"]
@@ -653,7 +656,21 @@ class AIController:
     def run_turn(self, root) -> None:
         """Run one AI turn: query the API and execute actions (background thread)."""
         self.turn_count += 1
-        Thread(target=self._run_turn_thread, args=(root,), daemon=True).start()
+
+        # Trigger vision analysis if enabled and it's time
+        vision_freq = self.settings.ai_vision_frequency or 5
+        if self.settings.ai_vision_enabled and self._vision_turns_since_last >= vision_freq:
+            Thread(target=self._run_live_analysis, daemon=True).start()
+            self._vision_turns_since_last = 0
+
+        # Trigger screen awareness if enabled
+        screen_freq = self.settings.ai_screen_frequency or 10
+        if self.settings.ai_screen_awareness and self.turn_count % screen_freq == 0:
+            Thread(target=self._run_screen_analysis, daemon=True).start()
+
+        # Only one AI turn at a time — skip if previous turn hasn't finished
+        if self._ai_turn_lock.acquire(blocking=False):
+            Thread(target=self._run_turn_thread, args=(root,), daemon=True).start()
 
     def run_turn_sync(self, root) -> None:
         """Run one AI turn synchronously — blocks until AI responds and actions execute."""
@@ -676,7 +693,10 @@ class AIController:
             self.execute_actions(root, actions)
 
     def _run_turn_thread(self, root) -> None:
-        actions = self.call_ai()
-        if actions:
-            logging.info(f"AI turn {self.turn_count}: {len(actions)} actions")
-            root.after(0, lambda: self.execute_actions(root, actions))
+        try:
+            actions = self.call_ai()
+            if actions:
+                logging.info(f"AI turn {self.turn_count}: {len(actions)} actions")
+                root.after(0, lambda: self.execute_actions(root, actions))
+        finally:
+            self._ai_turn_lock.release()

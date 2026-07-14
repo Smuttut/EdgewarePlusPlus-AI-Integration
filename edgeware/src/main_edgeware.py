@@ -73,9 +73,7 @@ from state import State
 
 
 def main(root: Tk, settings: Settings, pack: Pack, targets: list[RollTarget], state: State, ai: AIController | None) -> None:
-    if ai:
-        # Run AI turn synchronously so dials are set BEFORE rolling
-        ai.run_turn_sync(root)
+    # Roll fires on timer — AI runs in background and sets dials whenever it responds
     roll_targets(settings, targets)
 
     # Track last displayed image for vision analysis
@@ -84,6 +82,10 @@ def main(root: Tk, settings: Settings, pack: Pack, targets: list[RollTarget], st
             if hasattr(popup, 'media'):
                 ai.set_last_displayed_image(popup.media.name)
                 break
+
+    # Run AI in background — does NOT block the roll
+    if ai:
+        ai.run_turn(root)
 
     delay = settings.ai_turn_delay if ai else settings.delay
     root.after(delay, lambda: main(root, settings, pack, targets, state, ai))
