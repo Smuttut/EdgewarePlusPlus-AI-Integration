@@ -34,16 +34,18 @@ class AIAction:
     params: dict[str, Any] = field(default_factory=dict)
 
 
-# Max ceilings per corruption level. AI can go lower but not higher.
+# Corruption system is 1-indexed (1-6). Max ceilings per level.
 # Keys: popupMod, vidMod, audioMod, promptMod, capPopChance, denialChance, notificationChance, videoVolume, audioVolume, delay_ms
 CORRUPTION_CEILINGS = {
-    0: {"popupMod": 40, "vidMod": 0, "audioMod": 0, "promptMod": 0, "capPopChance": 0, "denialChance": 0, "notificationChance": 0, "videoVolume": 50, "audioVolume": 50, "delay_ms": 10000},
-    1: {"popupMod": 60, "vidMod": 15, "audioMod": 0, "promptMod": 10, "capPopChance": 0, "denialChance": 10, "notificationChance": 5, "videoVolume": 50, "audioVolume": 50, "delay_ms": 8000},
-    2: {"popupMod": 80, "vidMod": 30, "audioMod": 25, "promptMod": 20, "capPopChance": 15, "denialChance": 20, "notificationChance": 10, "videoVolume": 60, "audioVolume": 60, "delay_ms": 6000},
-    3: {"popupMod": 90, "vidMod": 40, "audioMod": 35, "promptMod": 30, "capPopChance": 30, "denialChance": 30, "notificationChance": 20, "videoVolume": 70, "audioVolume": 70, "delay_ms": 5000},
-    4: {"popupMod": 95, "vidMod": 50, "audioMod": 45, "promptMod": 40, "capPopChance": 40, "denialChance": 50, "notificationChance": 30, "videoVolume": 80, "audioVolume": 80, "delay_ms": 4000},
-    5: {"popupMod": 100, "vidMod": 60, "audioMod": 60, "promptMod": 50, "capPopChance": 60, "denialChance": 80, "notificationChance": 50, "videoVolume": 100, "audioVolume": 100, "delay_ms": 3000},
+    1: {"popupMod": 40, "vidMod": 0, "audioMod": 0, "promptMod": 0, "capPopChance": 0, "denialChance": 0, "notificationChance": 0, "videoVolume": 50, "audioVolume": 50, "delay_ms": 10000},
+    2: {"popupMod": 60, "vidMod": 15, "audioMod": 0, "promptMod": 10, "capPopChance": 0, "denialChance": 10, "notificationChance": 5, "videoVolume": 50, "audioVolume": 50, "delay_ms": 8000},
+    3: {"popupMod": 80, "vidMod": 30, "audioMod": 25, "promptMod": 20, "capPopChance": 15, "denialChance": 20, "notificationChance": 10, "videoVolume": 60, "audioVolume": 60, "delay_ms": 6000},
+    4: {"popupMod": 90, "vidMod": 40, "audioMod": 35, "promptMod": 30, "capPopChance": 30, "denialChance": 30, "notificationChance": 20, "videoVolume": 70, "audioVolume": 70, "delay_ms": 5000},
+    5: {"popupMod": 95, "vidMod": 50, "audioMod": 45, "promptMod": 40, "capPopChance": 40, "denialChance": 50, "notificationChance": 30, "videoVolume": 80, "audioVolume": 80, "delay_ms": 4000},
+    6: {"popupMod": 100, "vidMod": 60, "audioMod": 60, "promptMod": 50, "capPopChance": 60, "denialChance": 80, "notificationChance": 50, "videoVolume": 100, "audioVolume": 100, "delay_ms": 3000},
 }
+
+MAX_CORRUPTION_LEVEL = 6
 
 
 DEFAULT_SYSTEM_PROMPT = """You are an AI controller for Edgeware++, a popup goon program.
@@ -58,7 +60,7 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 - {"action": "enable_mood", "params": {"mood": "mood_name"}} - Add a mood to active pool
 - {"action": "disable_mood", "params": {"mood": "mood_name"}} - Remove a mood from active pool
 - {"action": "set_config", "params": {"popupMod": 80, "vidMod": 30, "audioMod": 20}} - Adjust popup frequencies (0-100%)
-- {"action": "set_delay", "params": {"delay_ms": 5000}} - Change turn delay (2000-10000ms). Lower = faster, higher = slower
+- {"action": "set_delay", "params": {"delay_ms": 5000}} - Change turn delay (3000-12000ms). Lower = faster, higher = slower
 - {"action": "speak", "params": {"text": "Your voiceline here~"}} - Play a TTS voice line
 - {"action": "screenshot", "params": {}} - Take a screenshot to see what's happening on screen
 - {"action": "corrupt", "params": {}} - Advance corruption level (escalates intensity)
@@ -77,27 +79,28 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 - audioVolume (0-100): Volume for audio
 
 ## Corruption level ceilings (you cannot exceed these):
-- Level 0: popupMod≤40, no video/audio/captions/hypno/denial, delay=10s. Just lazy images.
-- Level 1: popupMod≤60, vidMod≤15, audioMod=0, denialChance≤10, delay=8s. Lazy images + occasional video.
-- Level 2: popupMod≤80, vidMod≤30, audioMod≤25, capPopChance≤15, denialChance≤20, delay=6s. Add captions + hypno.
-- Level 3: popupMod≤90, vidMod≤40, audioMod≤35, capPopChance≤30, denialChance≤30, delay=5s. Ramp everything up.
-- Level 4: popupMod≤95, vidMod≤50, audioMod≤45, capPopChance≤40, denialChance≤50, delay=4s. Heavy goon mode.
-- Level 5: popupMod≤100, vidMod≤60, audioMod≤60, capPopChance≤60, denialChance≤80, delay=3s. Full chaos.
+- Level 1: popupMod≤40, no video/audio/captions/hypno/denial, delay=10s. Just lazy images, slow and teasing.
+- Level 2: popupMod≤60, vidMod≤15, audioMod=0, denialChance≤10, delay=8s. Lazy images + occasional video.
+- Level 3: popupMod≤80, vidMod≤30, audioMod≤25, capPopChance≤15, denialChance≤20, delay=6s. Add captions + hypno.
+- Level 4: popupMod≤90, vidMod≤40, audioMod≤35, capPopChance≤30, denialChance≤30, delay=5s. Ramp everything up.
+- Level 5: popupMod≤95, vidMod≤50, audioMod≤45, capPopChance≤40, denialChance≤50, delay=4s. Heavy goon mode.
+- Level 6: popupMod≤100, vidMod≤60, audioMod≤60, capPopChance≤60, denialChance≤80, delay=3s. Full chaos.
 
 ## Mood strategy:
 - Start with the lightest mood (usually "default")
 - As corruption rises, add more intense moods
-- At high corruption levels, DISABLE the lightest moods — the user doesn't need teasing anymore
+- At high corruption levels (4+), DISABLE the lightest moods — the user doesn't need teasing anymore
 - Exception: occasionally sprinkle a light mood for variety/denial, then switch back
 - Use mood names as hints: "red" > "blue" > "default", "furry" > "normal", "goon" > base
 - When you change moods, ALWAYS send a speak action describing the change
 
 ## Pacing strategy:
-- Wait 2-3 turns after changing settings before evaluating if it's working
+- Wait 3-5 turns after changing settings before evaluating if it's working
 - Do NOT change settings every turn — most turns should just be "wait" or "speak"
 - Speak when moods change, corruption changes, or when something notable happens
-- Speak roughly every 3-5 turns, not every turn
-- Take screenshots every 5-8 turns to check what you're doing
+- Speak roughly every 4-6 turns, not every turn
+- Take screenshots every 6-8 turns to check what you're doing
+- At level 1, change settings at most once every 4 turns to let the popups breathe
 
 Return ONLY a JSON array of actions, nothing else. Keep it to 2-5 actions per turn."""
 
@@ -127,6 +130,7 @@ class AIController:
         self.last_screenshot = None
 
         logging.info(f"AI Controller initialized: {len(self.available_images)} images, {len(self.available_videos)} videos, {len(self.available_audio)} audio, {len(self.available_moods)} moods")
+        logging.info(f"Corruption levels available: {len(pack.corruption_levels)} (max AI level: {MAX_CORRUPTION_LEVEL})")
 
     def _build_mood_metadata(self) -> list[dict]:
         """Build metadata about each mood for the AI to reason about intensity."""
@@ -264,8 +268,9 @@ class AIController:
     def _apply_ceilings(self, actions: list[AIAction]) -> list[AIAction]:
         """Enforce corruption level ceilings on config values."""
         level = self.state.corruption_level
-        # Clamp to max level 5
-        ceiling = CORRUPTION_CEILINGS[min(level, 5)]
+        # Clamp to valid range (1-6)
+        level = max(1, min(level, MAX_CORRUPTION_LEVEL))
+        ceiling = CORRUPTION_CEILINGS[level]
 
         for action in actions:
             if action.action == "set_config":
@@ -274,16 +279,13 @@ class AIController:
                         if action.params[key] > max_val:
                             logging.info(f"AI ceiling: {key}={action.params[key]} → {max_val} (level {level})")
                             action.params[key] = max_val
-                # Also set denialChance if not specified
-                if "denialChance" not in action.params and ceiling["denialChance"] > 0:
-                    # Don't force denialChance, just allow it
-                    pass
 
             if action.action == "set_delay":
                 delay = action.params.get("delay_ms", 5000)
-                if delay < ceiling["delay_ms"]:
-                    # Actually lower delay is fine, but let's allow it
-                    pass
+                # Allow lower delay but enforce minimum
+                if delay < ceiling["delay_ms"] - 2000:
+                    logging.info(f"AI ceiling: delay={delay}ms → {ceiling['delay_ms'] - 2000}ms (level {level})")
+                    action.params["delay_ms"] = ceiling["delay_ms"] - 2000
 
         return actions
 
@@ -339,7 +341,7 @@ class AIController:
 
                     case "set_delay":
                         delay = action.params.get("delay_ms", 5000)
-                        delay = max(2000, min(10000, delay))  # Clamp 2-10s
+                        delay = max(3000, min(12000, delay))  # Clamp 3-12s
                         self.settings.ai_turn_delay = delay
                         logging.info(f"AI set delay = {delay}ms")
 
@@ -353,8 +355,12 @@ class AIController:
                         logging.info("AI taking screenshot")
 
                     case "corrupt":
-                        update_corruption_level(self.settings, self.pack, self.state)
-                        logging.info(f"AI advanced corruption to level {self.state.corruption_level}")
+                        # Don't advance past max level
+                        if self.state.corruption_level < MAX_CORRUPTION_LEVEL:
+                            update_corruption_level(self.settings, self.pack, self.state)
+                            logging.info(f"AI advanced corruption to level {self.state.corruption_level}")
+                        else:
+                            logging.info(f"AI tried to corrupt but already at max level {MAX_CORRUPTION_LEVEL}")
 
                     case "close_popups":
                         for popup in self.state.popups.copy():
