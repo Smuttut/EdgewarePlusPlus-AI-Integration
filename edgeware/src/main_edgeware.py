@@ -76,7 +76,7 @@ def main(root: Tk, settings: Settings, pack: Pack, targets: list[RollTarget], st
     # Roll fires on timer — AI runs in background and sets dials whenever it responds
     roll_targets(settings, targets)
 
-    # Track last displayed image for vision analysis
+    # Track last displayed image for vision analysis + popup close tracking
     if ai:
         for popup in state.popups:
             if hasattr(popup, 'media'):
@@ -109,6 +109,7 @@ if __name__ == "__main__":
     ai = None
     if settings.ai_enabled:
         ai = AIController(settings, pack, state)
+        state.ai_controller = ai  # Wire AI reference for behavior tracking
 
     # TODO: Use a dict?
     targets = [

@@ -65,6 +65,9 @@ class State:
 
     tray: pystray.Icon | None = None
 
+    # AI controller reference (set by main_edgeware)
+    ai_controller: Any = None
+
     keyboard_process: multiprocessing.Process | None = None
     alt_held = False
 
@@ -85,3 +88,8 @@ class State:
     def hibernate_active(self, value: bool) -> None:
         self._hibernate_active.value = value
         self._hibernate_active.notify()
+
+    def close_all_popups(self) -> None:
+        """Close all open popups."""
+        for popup in self.popups.copy():
+            popup.close()

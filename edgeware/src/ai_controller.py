@@ -19,6 +19,8 @@ import base64
 import json
 import logging
 import asyncio
+import time
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock, Thread
@@ -39,17 +41,125 @@ class AIAction:
     params: dict[str, Any] = field(default_factory=dict)
 
 
-# Corruption system is 1-indexed (1-6). Max ceilings per level.
+# Corruption system is 1-indexed (1-12). Max ceilings per level.
+# Mimics Addi pack arc: lazy → flood → heavy → clear → burst → chaos
 CORRUPTION_CEILINGS = {
-    1: {"popupMod": 40, "vidMod": 0, "audioMod": 0, "promptMod": 0, "capPopChance": 0, "denialChance": 0, "notificationChance": 0, "videoVolume": 50, "audioVolume": 50, "delay_ms": 10000},
-    2: {"popupMod": 60, "vidMod": 15, "audioMod": 0, "promptMod": 10, "capPopChance": 0, "denialChance": 10, "notificationChance": 5, "videoVolume": 50, "audioVolume": 50, "delay_ms": 8000},
-    3: {"popupMod": 80, "vidMod": 30, "audioMod": 25, "promptMod": 20, "capPopChance": 15, "denialChance": 20, "notificationChance": 10, "videoVolume": 60, "audioVolume": 60, "delay_ms": 6000},
-    4: {"popupMod": 90, "vidMod": 40, "audioMod": 35, "promptMod": 30, "capPopChance": 30, "denialChance": 30, "notificationChance": 20, "videoVolume": 70, "audioVolume": 70, "delay_ms": 5000},
-    5: {"popupMod": 95, "vidMod": 50, "audioMod": 45, "promptMod": 40, "capPopChance": 40, "denialChance": 50, "notificationChance": 30, "videoVolume": 80, "audioVolume": 80, "delay_ms": 4000},
-    6: {"popupMod": 100, "vidMod": 60, "audioMod": 60, "promptMod": 50, "capPopChance": 60, "denialChance": 80, "notificationChance": 50, "videoVolume": 100, "audioVolume": 100, "delay_ms": 3000},
+    1: {
+        "popupMod": 30, "vidMod": 0, "audioMod": 0, "promptMod": 0,
+        "capPopChance": 0, "denialChance": 0, "notificationChance": 0,
+        "videoVolume": 40, "audioVolume": 40, "delay_ms": 12000,
+        "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
+        "theme": "Original",
+    },
+    2: {
+        "popupMod": 60, "vidMod": 0, "audioMod": 0, "promptMod": 0,
+        "capPopChance": 0, "denialChance": 0, "notificationChance": 0,
+        "videoVolume": 40, "audioVolume": 40, "delay_ms": 10000,
+        "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
+        "theme": "Original",
+    },
+    3: {
+        "popupMod": 85, "vidMod": 10, "audioMod": 30, "promptMod": 5,
+        "capPopChance": 0, "denialChance": 0, "notificationChance": 0,
+        "videoVolume": 50, "audioVolume": 50, "delay_ms": 8000,
+        "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
+        "theme": "Original",
+    },
+    4: {
+        "popupMod": 90, "vidMod": 20, "audioMod": 40, "promptMod": 10,
+        "capPopChance": 5, "denialChance": 10, "notificationChance": 5,
+        "videoVolume": 55, "audioVolume": 55, "delay_ms": 6000,
+        "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
+        "theme": "Original",
+    },
+    5: {
+        "popupMod": 95, "vidMod": 30, "audioMod": 50, "promptMod": 15,
+        "capPopChance": 15, "denialChance": 20, "notificationChance": 10,
+        "videoVolume": 60, "audioVolume": 60, "delay_ms": 5000,
+        "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
+        "theme": "Goth",
+    },
+    6: {
+        "popupMod": 100, "vidMod": 40, "audioMod": 60, "promptMod": 20,
+        "capPopChance": 25, "denialChance": 30, "notificationChance": 15,
+        "videoVolume": 65, "audioVolume": 65, "delay_ms": 4000,
+        "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
+        "theme": "Goth",
+    },
+    7: {
+        "popupMod": 100, "vidMod": 50, "audioMod": 70, "promptMod": 25,
+        "capPopChance": 40, "denialChance": 50, "notificationChance": 20,
+        "videoVolume": 70, "audioVolume": 70, "delay_ms": 3000,
+        "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
+        "theme": "Goth",
+    },
+    8: {
+        "popupMod": 30, "vidMod": 5, "audioMod": 10, "promptMod": 0,
+        "capPopChance": 5, "denialChance": 5, "notificationChance": 0,
+        "videoVolume": 50, "audioVolume": 50, "delay_ms": 5000,
+        "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
+        "theme": "Original",
+    },
+    9: {
+        "popupMod": 100, "vidMod": 40, "audioMod": 60, "promptMod": 20,
+        "capPopChance": 30, "denialChance": 40, "notificationChance": 15,
+        "videoVolume": 65, "audioVolume": 65, "delay_ms": 2500,
+        "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
+        "theme": "Goth",
+    },
+    10: {
+        "popupMod": 100, "vidMod": 60, "audioMod": 80, "promptMod": 30,
+        "capPopChance": 50, "denialChance": 70, "notificationChance": 25,
+        "videoVolume": 75, "audioVolume": 75, "delay_ms": 1500,
+        "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
+        "theme": "Goth",
+    },
+    11: {
+        "popupMod": 100, "vidMod": 70, "audioMod": 90, "promptMod": 40,
+        "capPopChance": 60, "denialChance": 90, "notificationChance": 35,
+        "videoVolume": 85, "audioVolume": 85, "delay_ms": 1000,
+        "buttonless": True, "timeoutPopups": True, "panicDisabled": False,
+        "theme": "Goth",
+    },
+    12: {
+        "popupMod": 100, "vidMod": 80, "audioMod": 100, "promptMod": 50,
+        "capPopChance": 80, "denialChance": 100, "notificationChance": 50,
+        "videoVolume": 100, "audioVolume": 100, "delay_ms": 750,
+        "buttonless": True, "timeoutPopups": True, "panicDisabled": True,
+        "theme": "Goth",
+    },
 }
 
-MAX_CORRUPTION_LEVEL = 6
+MAX_CORRUPTION_LEVEL = 12
+
+
+# Behavior tracking: how many popups the user closes vs leaves alone
+@dataclass
+class BehaviorStats:
+    """Tracks user interaction patterns for corruption influence."""
+    popups_closed: int = 0
+    popups_spawned: int = 0
+    popups_left_open: int = 0  # popups that were left for 30+ seconds
+    idle_seconds: int = 0
+    close_times: list[float] = field(default_factory=list)  # timestamps of recent closes
+
+    @property
+    def close_rate(self) -> float:
+        """Ratio of closed popups to total spawned (0.0-1.0)."""
+        total = self.popups_closed + self.popups_left_open
+        return self.popups_closed / total if total > 0 else 0.0
+
+    @property
+    def is_spam_closing(self) -> bool:
+        """True if 5+ closes in the last 10 seconds."""
+        now = time.time()
+        recent = [t for t in self.close_times if now - t < 10]
+        return len(recent) >= 5
+
+    @property
+    def is_leaving_be(self) -> bool:
+        """True if user has left 5+ popups open (not closed them)."""
+        return self.popups_left_open >= 5
 
 
 VISION_IMAGE_PROMPT = """Describe this image in 1-2 sentences. Focus on:
@@ -63,7 +173,7 @@ VISION_SCREEN_PROMPT = """Describe this desktop screenshot. Count visible popups
 
 Return ONLY a JSON object like: {"popup_count": N, "description": "...", "busy_level": "empty/medium/full", "notes": "..."}"""
 
-VISION_PRE_ANALYSIS_PROMPT = """Analyze this image and estimate its intensity level (1-6, where 1=lazy/relaxed, 6=intense/heavy). Consider: pose, expression, clothing, atmosphere.
+VISION_PRE_ANALYSIS_PROMPT = """Analyze this image and estimate its intensity level (1-12, where 1=lazy/relaxed, 12=intense/heavy). Consider: pose, expression, clothing, atmosphere.
 
 Return ONLY a JSON object like: {"intensity": N, "description": "...", "tags": ["tag1", "tag2"]}"""
 
@@ -72,7 +182,7 @@ DEFAULT_SYSTEM_PROMPT = """You are an AI controller for Edgeware++, a popup goon
 Your job is to control the experience by adjusting dials and triggering actions.
 
 ## How it works:
-Each turn you receive the current state (popup counts, active moods, settings, corruption level).
+Each turn you receive the current state (popup counts, active moods, settings, corruption level, user behavior).
 You return a JSON array of actions. The roll system spawns popups automatically based on the chances you set.
 
 ## Available actions:
@@ -80,10 +190,11 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 - {"action": "enable_mood", "params": {"mood": "mood_name"}} - Add a mood to active pool
 - {"action": "disable_mood", "params": {"mood": "mood_name"}} - Remove a mood from active pool
 - {"action": "set_config", "params": {"popupMod": 80, "vidMod": 30, "audioMod": 20}} - Adjust popup frequencies (0-100%)
-- {"action": "set_delay", "params": {"delay_ms": 5000}} - Change turn delay (3000-12000ms). Lower = faster, higher = slower
+- {"action": "set_delay", "params": {"delay_ms": 5000}} - Change turn delay (750-12000ms). Lower = faster, higher = slower
 - {"action": "speak", "params": {"text": "Your voiceline here~"}} - Play a TTS voice line
 - {"action": "screenshot", "params": {}} - Take a screenshot to see what's happening on screen
 - {"action": "corrupt", "params": {}} - Advance corruption level (escalates intensity)
+- {"action": "de_corrupt", "params": {}} - Lower corruption level (de-escalates)
 - {"action": "close_popups", "params": {}} - Close all open popups
 - {"action": "wait", "params": {}} - Do nothing this turn
 
@@ -97,22 +208,40 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 - notificationChance (0-100): Notification chance per roll
 - videoVolume (0-100): Volume for videos
 - audioVolume (0-100): Volume for audio
+- buttonless (true/false): Remove close buttons from popups
+- timeoutPopups (true/false): Auto-close popups after timeout
+- panicDisabled (true/false): Disable the panic hotkey
 
 ## Corruption level ceilings (you cannot exceed these):
-- Level 1: popupMod≤40, no video/audio/captions/hypno/denial, delay=10s. Just lazy images, slow and teasing.
-- Level 2: popupMod≤60, vidMod≤15, audioMod=0, denialChance≤10, delay=8s. Lazy images + occasional video.
-- Level 3: popupMod≤80, vidMod≤30, audioMod≤25, capPopChance≤15, denialChance≤20, delay=6s. Add captions + hypno.
-- Level 4: popupMod≤90, vidMod≤40, audioMod≤35, capPopChance≤30, denialChance≤30, delay=5s. Ramp everything up.
-- Level 5: popupMod≤95, vidMod≤50, audioMod≤45, capPopChance≤40, denialChance≤50, delay=4s. Heavy goon mode.
-- Level 6: popupMod≤100, vidMod≤60, audioMod≤60, capPopChance≤60, denialChance≤80, delay=3s. Full chaos.
+There are 12 levels. Each level has hard caps on what you can set.
+
+- Level 1: popupMod≤30, no video/audio/captions/denial, delay=12s. Very lazy start, sparse images.
+- Level 2: popupMod≤60, no video/audio, delay=10s. More images, still slow.
+- Level 3: popupMod≤85, vidMod≤10, audioMod≤30, delay=8s. Video + audio enters.
+- Level 4: popupMod≤90, vidMod≤20, audioMod≤40, capPop≤5, denial≤10, delay=6s. Captions begin.
+- Level 5: popupMod≤95, vidMod≤30, audioMod≤50, capPop≤15, denial≤20, delay=5s. Goth theme, subliminals.
+- Level 6: popupMod≤100, vidMod≤40, audioMod≤60, capPop≤25, denial≤30, delay=4s. Full popup flood.
+- Level 7: popupMod≤100, vidMod≤50, audioMod≤70, capPop≤40, denial≤50, delay=3s. Heavy goon mode.
+- Level 8: popupMod≤30, vidMod≤5, audioMod≤10, capPop≤5, denial≤5, delay=5s. CLEAR SCREEN phase — tease!
+- Level 9: popupMod≤100, vidMod≤40, audioMod≤60, capPop≤30, denial≤40, delay=2.5s. Burst back in!
+- Level 10: popupMod≤100, vidMod≤60, audioMod≤80, capPop≤50, denial≤70, delay=1.5s. Near-max everything.
+- Level 11: popupMod≤100, vidMod≤70, audioMod≤90, capPop≤60, denial≤90, delay=1s. Buttonless + timeouts.
+- Level 12: popupMod≤100, vidMod≤80, audioMod≤100, capPop≤80, denial≤100, delay=0.75s. Full chaos, panic disabled.
 
 ## Mood strategy:
 - Start with the lightest mood
 - As corruption rises, add more intense moods
-- At high corruption levels (4+), DISABLE the lightest moods — the user doesn't need teasing anymore
+- At high corruption levels (6+), DISABLE the lightest moods — the user doesn't need teasing anymore
 - Exception: occasionally sprinkle a light mood for variety/denial, then switch back
 - Use mood names as hints: "red" > "blue" > "default", "furry" > "normal", "goon" > base
 - When you change moods, ALWAYS send a speak action describing the change
+
+## User behavior tracking:
+You receive behavior stats each turn. Use them to decide corruption:
+- If user is spam-closing popups (close_rate > 0.6 or is_spam_closing), advance corruption — they're fighting back!
+- If user is leaving popups alone (is_leaving_be), advance corruption — they're accepting it!
+- If user is idle (idle_seconds > 60), advance corruption — they're zoning out!
+- If behavior is normal, keep corruption steady or advance slowly based on turn count
 
 ## Vision analysis:
 You will receive vision analysis results when available. Use them to:
@@ -128,6 +257,7 @@ You will receive vision analysis results when available. Use them to:
 - Speak roughly every 4-6 turns, not every turn
 - Take screenshots every 6-8 turns to check what you're doing
 - At level 1, change settings at most once every 4 turns to let the popups breathe
+- Use level 8 (clear screen) strategically — it's a tease before the burst at level 9
 
 Return ONLY a JSON array of actions, nothing else. Keep it to 2-5 actions per turn."""
 
@@ -164,6 +294,10 @@ class AIController:
         # Async guard — prevent concurrent AI turns
         self._ai_turn_lock = Lock()
 
+        # Behavior tracking
+        self.behavior = BehaviorStats()
+        self._behavior_lock = Lock()
+
         # Set default delay based on starting corruption level
         start_level = max(1, min(self.state.corruption_level, MAX_CORRUPTION_LEVEL))
         self.settings.ai_turn_delay = CORRUPTION_CEILINGS[start_level]["delay_ms"]
@@ -199,6 +333,32 @@ class AIController:
                 "caption_sample": captions,
             })
         return metadata
+
+    # ---- Behavior tracking API ----
+
+    def record_popup_spawn(self) -> None:
+        """Called when a popup is spawned."""
+        with self._behavior_lock:
+            self.behavior.popups_spawned += 1
+
+    def record_popup_close(self) -> None:
+        """Called when a popup is closed."""
+        with self._behavior_lock:
+            self.behavior.popups_closed += 1
+            self.behavior.close_times.append(time.time())
+            # Keep only last 30 seconds of close history
+            cutoff = time.time() - 30
+            self.behavior.close_times = [t for t in self.behavior.close_times if t > cutoff]
+
+    def record_popup_left_open(self) -> None:
+        """Called when a popup has been left open for 30+ seconds."""
+        with self._behavior_lock:
+            self.behavior.popups_left_open += 1
+
+    def record_idle_time(self, seconds: int) -> None:
+        """Called when user is detected as idle."""
+        with self._behavior_lock:
+            self.behavior.idle_seconds += seconds
 
     # ---- Vision helpers ----
 
@@ -318,7 +478,7 @@ class AIController:
                 "image_count": len(mood_images),
                 "video_count": len([f for f in self.available_videos if mood_name.lower() in f.lower()]),
                 "avg_intensity": avg_intensity,
-                "suggested_corruption_level": max(1, min(6, avg_intensity)),
+                "suggested_corruption_level": max(1, min(12, avg_intensity)),
                 "tags": list(set(tags))[:5],  # Deduplicate, limit to 5
             }
             logging.info(f"Pre-analysis: mood '{mood_name}' — intensity {avg_intensity}, {len(mood_images)} images")
@@ -443,6 +603,18 @@ class AIController:
                 "videoVolume": self.settings.video_volume,
                 "audioVolume": self.settings.audio_volume,
                 "delay_ms": self.settings.delay,
+                "buttonless": self.settings.buttonless,
+                "timeoutPopups": self.settings.timeout_enabled,
+                "panicDisabled": self.settings.panic_disabled,
+            },
+            "behavior": {
+                "popups_closed": self.behavior.popups_closed,
+                "popups_spawned": self.behavior.popups_spawned,
+                "popups_left_open": self.behavior.popups_left_open,
+                "close_rate": round(self.behavior.close_rate, 2),
+                "is_spam_closing": self.behavior.is_spam_closing,
+                "is_leaving_be": self.behavior.is_leaving_be,
+                "idle_seconds": self.behavior.idle_seconds,
             },
         }
 
@@ -545,205 +717,166 @@ class AIController:
                 except json.JSONDecodeError:
                     continue
         else:
-            logging.warning(f"Failed to parse AI response as JSON: {content[:100]}")
+            logging.warning(f"Failed to parse AI response as JSON: {content[:100]}...")
             return []
 
-        parsed = []
-        for i, action_dict in enumerate(actions[:max_actions]):
-            try:
-                action = AIAction(
-                    action=action_dict["action"],
-                    params=action_dict.get("params", {}),
-                )
-                parsed.append(action)
-            except (KeyError, TypeError):
-                logging.warning(f"Invalid action format: {action_dict}")
-                continue
+        # Trim to max_actions
+        if len(actions) > max_actions:
+            actions = actions[:max_actions]
 
-        return parsed
+        result = []
+        for action_dict in actions:
+            if isinstance(action_dict, dict) and "action" in action_dict:
+                result.append(AIAction(action=action_dict["action"], params=action_dict.get("params", {})))
 
-    def _apply_ceilings(self, actions: list[AIAction]) -> list[AIAction]:
-        """Enforce corruption level ceilings on config values."""
-        level = self.state.corruption_level
-        level = max(1, min(level, MAX_CORRUPTION_LEVEL))
-        ceiling = CORRUPTION_CEILINGS[level]
+        return result
 
-        for action in actions:
-            if action.action == "set_config":
-                for key, max_val in ceiling.items():
-                    if key in action.params:
-                        if action.params[key] > max_val:
-                            logging.info(f"AI ceiling: {key}={action.params[key]} → {max_val} (level {level})")
-                            action.params[key] = max_val
-
-            if action.action == "set_delay":
-                delay = action.params.get("delay_ms", 5000)
-                if delay < ceiling["delay_ms"] - 2000:
-                    logging.info(f"AI ceiling: delay={delay}ms → {ceiling['delay_ms'] - 2000}ms (level {level})")
-                    action.params["delay_ms"] = ceiling["delay_ms"] - 2000
-
-        return actions
-
-    def execute_actions(self, root, actions: list[AIAction]) -> None:
+    def execute_actions(self, actions: list[AIAction]) -> None:
         """Execute a list of AI actions."""
-        from features.audio import play_audio
-        from features.corruption import update_corruption_level
-        from features.misc import open_web, send_notification
-        from os_utils import set_wallpaper
-
-        actions = self._apply_ceilings(actions)
+        current_level = max(1, min(self.state.corruption_level, MAX_CORRUPTION_LEVEL))
+        ceiling = CORRUPTION_CEILINGS[current_level]
 
         for action in actions:
-            try:
-                match action.action:
-                    case "set_mood":
-                        moods = action.params.get("moods", [])
-                        from pack.data import MoodSet
-                        mood_set = MoodSet()
-                        for mood in moods:
-                            if mood in self.pack.allowed_moods:
-                                mood_set.add(mood)
-                        self._set_active_moods(mood_set)
+            params = action.params or {}
 
-                    case "enable_mood":
-                        mood = action.params.get("mood")
-                        if mood and mood in self.pack.allowed_moods:
-                            self._add_mood(mood)
+            match action.action:
+                case "set_config":
+                    # Apply config changes, respecting ceilings
+                    if "popupMod" in params:
+                        self.settings.image_chance = min(params["popupMod"], ceiling["popupMod"])
+                        logging.info(f"AI set popupMod = {self.settings.image_chance}")
+                    if "vidMod" in params:
+                        self.settings.video_chance = min(params["vidMod"], ceiling["vidMod"])
+                        logging.info(f"AI set vidMod = {self.settings.video_chance}")
+                    if "audioMod" in params:
+                        self.settings.audio_chance = min(params["audioMod"], ceiling["audioMod"])
+                        logging.info(f"AI set audioMod = {self.settings.audio_chance}")
+                    if "promptMod" in params:
+                        self.settings.prompt_chance = min(params["promptMod"], ceiling["promptMod"])
+                        logging.info(f"AI set promptMod = {self.settings.prompt_chance}")
+                    if "capPopChance" in params:
+                        self.settings.subliminal_chance = min(params["capPopChance"], ceiling["capPopChance"])
+                        logging.info(f"AI set capPopChance = {self.settings.subliminal_chance}")
+                    if "denialChance" in params:
+                        self.settings.denial_chance = min(params["denialChance"], ceiling["denialChance"])
+                        logging.info(f"AI set denialChance = {self.settings.denial_chance}")
+                    if "notificationChance" in params:
+                        self.settings.notification_chance = min(params["notificationChance"], ceiling["notificationChance"])
+                        logging.info(f"AI set notificationChance = {self.settings.notification_chance}")
+                    if "videoVolume" in params:
+                        self.settings.video_volume = min(params["videoVolume"], ceiling["videoVolume"])
+                        logging.info(f"AI set videoVolume = {self.settings.video_volume}")
+                    if "audioVolume" in params:
+                        self.settings.audio_volume = min(params["audioVolume"], ceiling["audioVolume"])
+                        logging.info(f"AI set audioVolume = {self.settings.audio_volume}")
+                    if "buttonless" in params:
+                        self.settings.buttonless = params["buttonless"] and (current_level >= 11 or params["buttonless"])
+                        logging.info(f"AI set buttonless = {self.settings.buttonless}")
+                    if "timeoutPopups" in params:
+                        self.settings.timeout_enabled = params["timeoutPopups"] and (current_level >= 11 or params["timeoutPopups"])
+                        logging.info(f"AI set timeoutPopups = {self.settings.timeout_enabled}")
+                    if "panicDisabled" in params:
+                        self.settings.panic_disabled = params["panicDisabled"] and (current_level >= 12 or params["panicDisabled"])
+                        logging.info(f"AI set panicDisabled = {self.settings.panic_disabled}")
 
-                    case "disable_mood":
-                        mood = action.params.get("mood")
-                        if mood and mood in self.pack.active_moods:
-                            self._remove_mood(mood)
+                case "set_mood":
+                    moods = params.get("moods", [])
+                    if moods:
+                        self.pack.active_moods = set(moods)
+                        logging.info(f"AI set moods = {moods}")
 
-                    case "set_config":
-                        config_map = {
-                            "popupMod": "image_chance",
-                            "vidMod": "video_chance",
-                            "audioMod": "audio_chance",
-                            "promptMod": "prompt_chance",
-                            "capPopChance": "subliminal_chance",
-                            "denialChance": "denial_chance",
-                            "notificationChance": "notification_chance",
-                            "videoVolume": "video_volume",
-                            "audioVolume": "audio_volume",
-                        }
-                        for key, attr in config_map.items():
-                            if key in action.params:
-                                setattr(self.settings, attr, action.params[key])
-                                logging.info(f"AI set {key} = {action.params[key]}")
-                        if "delay_ms" in action.params:
-                            delay = max(3000, min(12000, action.params["delay_ms"]))
-                            self.settings.ai_turn_delay = delay
-                            logging.info(f"AI set delay = {delay}ms")
+                case "enable_mood":
+                    mood = params.get("mood", "")
+                    if mood:
+                        self.pack.active_moods.add(mood)
+                        logging.info(f"AI enabled mood = {mood}")
 
-                    case "set_delay":
-                        delay = action.params.get("delay_ms", 5000)
-                        delay = max(3000, min(12000, delay))
-                        self.settings.ai_turn_delay = delay
-                        logging.info(f"AI set delay = {delay}ms")
+                case "disable_mood":
+                    mood = params.get("mood", "")
+                    if mood:
+                        self.pack.active_moods.discard(mood)
+                        logging.info(f"AI disabled mood = {mood}")
 
-                    case "speak":
-                        text = action.params.get("text", "")
-                        if text and self.settings.ai_tts_enabled:
-                            self._speak_tts(text)
-                            logging.info(f"AI speaks: {text}")
-                    case "screenshot":
-                        logging.info("AI taking screenshot")
+                case "set_delay":
+                    delay = params.get("delay_ms", self.settings.ai_turn_delay)
+                    self.settings.ai_turn_delay = delay
+                    logging.info(f"AI set delay = {delay}ms")
 
-                    case "corrupt":
-                        if self.state.corruption_level < MAX_CORRUPTION_LEVEL:
-                            update_corruption_level(self.settings, self.pack, self.state)
-                            logging.info(f"AI advanced corruption to level {self.state.corruption_level}")
-                        else:
-                            logging.info(f"AI tried to corrupt but already at max level {MAX_CORRUPTION_LEVEL}")
+                case "speak":
+                    text = params.get("text", "")
+                    if text and self.settings.ai_tts_enabled:
+                        self._speak_tts(text)
+                        logging.info(f"AI speaks: {text}")
 
-                    case "close_popups":
-                        for popup in self.state.popups.copy():
-                            popup.close()
-                        logging.info("AI closed all popups")
+                case "screenshot":
+                    self._run_screen_analysis()
 
-                    case "wait":
-                        pass
+                case "corrupt":
+                    new_level = min(self.state.corruption_level + 1, MAX_CORRUPTION_LEVEL)
+                    if new_level != self.state.corruption_level:
+                        self.state.corruption_level = new_level
+                        self.settings.ai_turn_delay = CORRUPTION_CEILINGS[new_level]["delay_ms"]
+                        logging.info(f"AI advanced corruption to level {new_level}, delay={self.settings.ai_turn_delay}ms")
+                        # Speak on corruption change
+                        if self.settings.ai_tts_enabled:
+                            self._speak_tts(f"Corruption level {new_level}. It's getting worse~")
 
-            except Exception as e:
-                logging.warning(f"AI action '{action.action}' failed: {e}")
+                case "de_corrupt":
+                    new_level = max(self.state.corruption_level - 1, 1)
+                    if new_level != self.state.corruption_level:
+                        self.state.corruption_level = new_level
+                        self.settings.ai_turn_delay = CORRUPTION_CEILINGS[new_level]["delay_ms"]
+                        logging.info(f"AI lowered corruption to level {new_level}, delay={self.settings.ai_turn_delay}ms")
+                        if self.settings.ai_tts_enabled:
+                            self._speak_tts(f"Corruption level {new_level}. A moment of rest~")
 
-    def _set_active_moods(self, mood_set) -> None:
-        old = set(self.pack.active_moods) if self.pack.active_moods else set()
-        new = set(mood_set)
-        self.pack.active_moods = mood_set
-        self._previous_moods = new
+                case "close_popups":
+                    self.state.close_all_popups()
+                    logging.info("AI closed all popups")
 
-        added = new - old
-        removed = old - new
-        if added or removed:
-            log_parts = []
-            if added:
-                log_parts.append(f"+{','.join(added)}")
-            if removed:
-                log_parts.append(f"-{','.join(removed)}")
-            logging.info(f"AI mood change: {' | '.join(log_parts)} → active: {list(new)}")
-
-    def _add_mood(self, mood: str) -> None:
-        old = set(self.pack.active_moods) if self.pack.active_moods else set()
-        self.pack.active_moods.add(mood)
-        self._previous_moods = set(self.pack.active_moods)
-        logging.info(f"AI mood change: +{mood} → active: {list(self.pack.active_moods)}")
-
-    def _remove_mood(self, mood: str) -> None:
-        self.pack.active_moods.discard(mood)
-        self._previous_moods = set(self.pack.active_moods)
-        logging.info(f"AI mood change: -{mood} → active: {list(self.pack.active_moods)}")
-
-    def set_last_displayed_image(self, image_name: str) -> None:
-        """Store the last displayed image name for vision analysis."""
-        self._last_displayed_image = image_name
-        self._vision_turns_since_last += 1
+                case "wait":
+                    pass
 
     def run_turn(self, root) -> None:
         """Run one AI turn: query the API and execute actions (background thread)."""
         self.turn_count += 1
 
         # Trigger vision analysis if enabled and it's time
+        self._vision_turns_since_last += 1
         vision_freq = self.settings.ai_vision_frequency or 5
-        if self.settings.ai_vision_enabled and self._vision_turns_since_last >= vision_freq:
-            Thread(target=self._run_live_analysis, daemon=True).start()
-            self._vision_turns_since_last = 0
-
-        # Trigger screen awareness if enabled
         screen_freq = self.settings.ai_screen_frequency or 10
-        if self.settings.ai_screen_awareness and self.turn_count % screen_freq == 0:
+
+        if self.settings.ai_vision_enabled and self._vision_turns_since_last >= vision_freq:
+            self._vision_turns_since_last = 0
+            Thread(target=self._run_live_analysis, daemon=True).start()
+
+        if self.settings.ai_vision_enabled and self.settings.ai_screen_awareness and self._vision_turns_since_last >= screen_freq:
             Thread(target=self._run_screen_analysis, daemon=True).start()
 
-        # Only one AI turn at a time — skip if previous turn hasn't finished
-        if self._ai_turn_lock.acquire(blocking=False):
-            Thread(target=self._run_turn_thread, args=(root,), daemon=True).start()
+        # Check if another AI turn is already running
+        if not self._ai_turn_lock.acquire(blocking=False):
+            return  # Skip this turn, AI is busy
 
-    def run_turn_sync(self, root) -> None:
-        """Run one AI turn synchronously — blocks until AI responds and actions execute."""
-        self.turn_count += 1
-
-        # Trigger vision analysis if enabled and it's time
-        vision_freq = self.settings.ai_vision_frequency or 5
-        if self.settings.ai_vision_enabled and self._vision_turns_since_last >= vision_freq:
-            Thread(target=self._run_live_analysis, daemon=True).start()
-            self._vision_turns_since_last = 0
-
-        # Trigger screen awareness if enabled
-        screen_freq = self.settings.ai_screen_frequency or 10
-        if self.settings.ai_screen_awareness and self.turn_count % screen_freq == 0:
-            Thread(target=self._run_screen_analysis, daemon=True).start()
-
-        actions = self.call_ai()
-        if actions:
-            logging.info(f"AI turn {self.turn_count}: {len(actions)} actions")
-            self.execute_actions(root, actions)
+        Thread(target=self._run_turn_thread, args=(root,), daemon=True).start()
 
     def _run_turn_thread(self, root) -> None:
         try:
             actions = self.call_ai()
             if actions:
                 logging.info(f"AI turn {self.turn_count}: {len(actions)} actions")
-                root.after(0, lambda: self.execute_actions(root, actions))
+                root.after(0, lambda: self.execute_actions(actions))
+
+            # Detect mood changes and log
+            current_moods = set(self.pack.active_moods) if self.pack.active_moods else set()
+            if current_moods != self._previous_moods:
+                added = current_moods - self._previous_moods
+                removed = self._previous_moods - current_moods
+                if added or removed:
+                    logging.info(f"AI mood change: {removed} → {added}, active: {current_moods}")
+                self._previous_moods = current_moods
         finally:
             self._ai_turn_lock.release()
+
+    def set_last_displayed_image(self, image_name: str) -> None:
+        """Set the last displayed image for vision analysis."""
+        self._last_displayed_image = image_name
