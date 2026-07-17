@@ -41,6 +41,7 @@ if __name__ == "__main__":
 
 from threading import Thread
 from tkinter import Tk
+from typing import Any
 
 import utils
 from config import first_launch_configure
@@ -72,7 +73,7 @@ from scripting import run_script
 from state import State
 
 
-def main(root: Tk, settings: Settings, pack: Pack, targets: list[RollTarget], state: State, ai: AIController | None) -> None:
+def main(root: Tk, settings: Settings, pack: Pack, targets: list[RollTarget], state: State, ai: AIController | None, corruption_bar: Any | None) -> None:
     # Roll fires on timer — AI runs in background and sets dials whenever it responds
     roll_targets(settings, targets)
 
@@ -82,13 +83,16 @@ def main(root: Tk, settings: Settings, pack: Pack, targets: list[RollTarget], st
             if hasattr(popup, 'media'):
                 ai.set_last_displayed_image(popup.media.name)
                 break
+        # Update corruption bar — read XP from AI controller (the real tracker)
+        if corruption_bar:
+            corruption_bar.update(ai.corruption_xp, state.corruption_level)
 
     # Run AI in background — does NOT block the roll
     if ai:
         ai.run_turn(root)
 
     delay = settings.ai_turn_delay if ai else settings.delay
-    root.after(delay, lambda: main(root, settings, pack, targets, state, ai))
+    root.after(delay, lambda: main(root, settings, pack, targets, state, ai, corruption_bar))
 
 
 if __name__ == "__main__":
@@ -110,6 +114,13 @@ if __name__ == "__main__":
     if settings.ai_enabled:
         ai = AIController(settings, pack, state)
         state.ai_controller = ai  # Wire AI reference for behavior tracking
+        state.corruption_xp = 0  # XP tracking
+
+    # Corruption Bar (visual feedback)
+    corruption_bar = None
+    if settings.ai_enabled and getattr(settings, "ai_corruption_bar", True):
+        from corruption_bar import CorruptionBar
+        corruption_bar = CorruptionBar(root, settings, state)
 
     # TODO: Use a dict?
     targets = [
@@ -137,7 +148,7 @@ if __name__ == "__main__":
             start_main_hibernate(root, settings, pack, state, targets)
         else:
             handle_wallpaper(root, settings, pack, state)
-            main(root, settings, pack, targets, state, ai)
+            main(root, settings, pack, targets, state, ai, corruption_bar)
 
     if settings.startup_splash:
         StartupSplash(settings, pack, start_main)
