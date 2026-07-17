@@ -12,13 +12,14 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# You should have received a copy of the License along with Edgeware++.
-# If not, see <https://www.gnu.org/licenses/>.
+# You should have received a copy of the GNU General Public License
+# along with Edgeware++.  If not, see <https://www.gnu.org/licenses/>.
 
+import asyncio
 import base64
 import json
 import logging
-import asyncio
+import random
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -27,8 +28,8 @@ from threading import Lock, Thread
 from typing import Any
 
 import edge_tts
-import urllib.request
 import urllib.error
+import urllib.request
 from config.settings import Settings
 from pack import Pack
 from state import State
@@ -41,89 +42,90 @@ class AIAction:
     params: dict[str, Any] = field(default_factory=dict)
 
 
-# Corruption system is 1-indexed (1-12). Max ceilings per level.
-# Mimics Addi pack arc: lazy → flood → heavy → clear → burst → chaos
-CORRUPTION_CEILINGS = {
+# Corruption system is 1-indexed (1-12). Values are MINIMUM FLOORS — AI can go higher.
+# Delay is the primary throttle. Mimics Addi pack arc: lazy → flood → heavy → clear → burst → chaos
+# Denial: 0% for L1-7, 10%+ for L8+. Hypno: 0% for L1-7, 5-10% for L8-12.
+CORRUPTION_FLOORS = {
     1: {
-        "popupMod": 30, "vidMod": 0, "audioMod": 0, "promptMod": 0,
-        "capPopChance": 0, "denialChance": 0, "notificationChance": 0,
+        "popupMod": 30, "vidMod": 0, "audioMod": 0, "promptMod": 1,
+        "capPopChance": 0, "denialChance": 0, "hypnoChance": 0, "notificationChance": 0,
         "videoVolume": 40, "audioVolume": 40, "delay_ms": 12000,
         "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
         "theme": "Original",
     },
     2: {
-        "popupMod": 60, "vidMod": 0, "audioMod": 0, "promptMod": 0,
-        "capPopChance": 0, "denialChance": 0, "notificationChance": 0,
+        "popupMod": 50, "vidMod": 0, "audioMod": 0, "promptMod": 1,
+        "capPopChance": 0, "denialChance": 0, "hypnoChance": 0, "notificationChance": 0,
         "videoVolume": 40, "audioVolume": 40, "delay_ms": 10000,
         "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
         "theme": "Original",
     },
     3: {
-        "popupMod": 85, "vidMod": 10, "audioMod": 30, "promptMod": 5,
-        "capPopChance": 0, "denialChance": 0, "notificationChance": 0,
+        "popupMod": 70, "vidMod": 10, "audioMod": 20, "promptMod": 1,
+        "capPopChance": 0, "denialChance": 0, "hypnoChance": 0, "notificationChance": 0,
         "videoVolume": 50, "audioVolume": 50, "delay_ms": 8000,
         "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
         "theme": "Original",
     },
     4: {
-        "popupMod": 90, "vidMod": 20, "audioMod": 40, "promptMod": 10,
-        "capPopChance": 5, "denialChance": 10, "notificationChance": 5,
+        "popupMod": 80, "vidMod": 15, "audioMod": 30, "promptMod": 1,
+        "capPopChance": 0, "denialChance": 0, "hypnoChance": 0, "notificationChance": 5,
         "videoVolume": 55, "audioVolume": 55, "delay_ms": 6000,
         "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
         "theme": "Original",
     },
     5: {
-        "popupMod": 95, "vidMod": 30, "audioMod": 50, "promptMod": 15,
-        "capPopChance": 15, "denialChance": 20, "notificationChance": 10,
+        "popupMod": 85, "vidMod": 25, "audioMod": 40, "promptMod": 1,
+        "capPopChance": 0, "denialChance": 0, "hypnoChance": 5, "notificationChance": 10,
         "videoVolume": 60, "audioVolume": 60, "delay_ms": 5000,
         "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
         "theme": "Goth",
     },
     6: {
-        "popupMod": 100, "vidMod": 40, "audioMod": 60, "promptMod": 20,
-        "capPopChance": 25, "denialChance": 30, "notificationChance": 15,
+        "popupMod": 90, "vidMod": 35, "audioMod": 50, "promptMod": 1,
+        "capPopChance": 0, "denialChance": 0, "hypnoChance": 5, "notificationChance": 15,
         "videoVolume": 65, "audioVolume": 65, "delay_ms": 4000,
         "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
         "theme": "Goth",
     },
     7: {
-        "popupMod": 100, "vidMod": 50, "audioMod": 70, "promptMod": 25,
-        "capPopChance": 40, "denialChance": 50, "notificationChance": 20,
+        "popupMod": 95, "vidMod": 45, "audioMod": 60, "promptMod": 1,
+        "capPopChance": 0, "denialChance": 0, "hypnoChance": 5, "notificationChance": 20,
         "videoVolume": 70, "audioVolume": 70, "delay_ms": 3000,
         "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
         "theme": "Goth",
     },
     8: {
-        "popupMod": 30, "vidMod": 5, "audioMod": 10, "promptMod": 0,
-        "capPopChance": 5, "denialChance": 5, "notificationChance": 0,
+        "popupMod": 20, "vidMod": 5, "audioMod": 10, "promptMod": 1,
+        "capPopChance": 0, "denialChance": 10, "hypnoChance": 5, "notificationChance": 0,
         "videoVolume": 50, "audioVolume": 50, "delay_ms": 5000,
         "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
         "theme": "Original",
     },
     9: {
-        "popupMod": 100, "vidMod": 40, "audioMod": 60, "promptMod": 20,
-        "capPopChance": 30, "denialChance": 40, "notificationChance": 15,
+        "popupMod": 95, "vidMod": 40, "audioMod": 55, "promptMod": 2,
+        "capPopChance": 0, "denialChance": 15, "hypnoChance": 7, "notificationChance": 15,
         "videoVolume": 65, "audioVolume": 65, "delay_ms": 2500,
         "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
         "theme": "Goth",
     },
     10: {
-        "popupMod": 100, "vidMod": 60, "audioMod": 80, "promptMod": 30,
-        "capPopChance": 50, "denialChance": 70, "notificationChance": 25,
+        "popupMod": 100, "vidMod": 55, "audioMod": 75, "promptMod": 2,
+        "capPopChance": 0, "denialChance": 20, "hypnoChance": 8, "notificationChance": 25,
         "videoVolume": 75, "audioVolume": 75, "delay_ms": 1500,
         "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
         "theme": "Goth",
     },
     11: {
-        "popupMod": 100, "vidMod": 70, "audioMod": 90, "promptMod": 40,
-        "capPopChance": 60, "denialChance": 90, "notificationChance": 35,
+        "popupMod": 100, "vidMod": 70, "audioMod": 85, "promptMod": 3,
+        "capPopChance": 0, "denialChance": 25, "hypnoChance": 10, "notificationChance": 35,
         "videoVolume": 85, "audioVolume": 85, "delay_ms": 1000,
         "buttonless": True, "timeoutPopups": True, "panicDisabled": False,
         "theme": "Goth",
     },
     12: {
-        "popupMod": 100, "vidMod": 80, "audioMod": 100, "promptMod": 50,
-        "capPopChance": 80, "denialChance": 100, "notificationChance": 50,
+        "popupMod": 100, "vidMod": 80, "audioMod": 100, "promptMod": 3,
+        "capPopChance": 0, "denialChance": 30, "hypnoChance": 10, "notificationChance": 50,
         "videoVolume": 100, "audioVolume": 100, "delay_ms": 750,
         "buttonless": True, "timeoutPopups": True, "panicDisabled": True,
         "theme": "Goth",
@@ -131,6 +133,39 @@ CORRUPTION_CEILINGS = {
 }
 
 MAX_CORRUPTION_LEVEL = 12
+
+# XP thresholds: 2.5x slower leveling. L1→L2 needs 25, scaling to L11→L12 needs 120.
+XP_THRESHOLDS = {
+    1: 25,   # L1→L2
+    2: 35,   # L2→L3
+    3: 45,   # L3→L4
+    4: 55,   # L4→L5
+    5: 65,   # L5→L6
+    6: 75,   # L6→L7
+    7: 85,   # L7→L8
+    8: 95,   # L8→L9
+    9: 105,  # L9→L10
+    10: 110, # L10→L11
+    11: 120, # L11→L12
+}
+
+# XP Sources per turn — time XP halved to slow leveling
+XP_TIME_PER_TURN = 0.5
+XP_SPAM_CLOSE_BONUS = 3
+XP_LEAVE_BE_BONUS = 2
+XP_IDLE_BONUS = 2
+XP_MOOD_CHANGE = 1
+
+# Burst durations (in turns, assuming ~3-5s per turn)
+DENIAL_BURST_TURNS = 30    # ~2 minutes at typical delays
+HYPMO_BURST_TURNS = 30     # ~2 minutes
+BUTTONLESS_BURST_TURNS = 25  # ~90 seconds
+
+# Custom caption duration (in turns)
+CUSTOM_CAPTION_TURNS = 10
+
+# Forced TTS frequency
+FORCED_TTS_FREQUENCY = 8
 
 
 # Behavior tracking: how many popups the user closes vs leaves alone
@@ -182,7 +217,7 @@ DEFAULT_SYSTEM_PROMPT = """You are an AI controller for Edgeware++, a popup goon
 Your job is to control the experience by adjusting dials and triggering actions.
 
 ## How it works:
-Each turn you receive the current state (popup counts, active moods, settings, corruption level, user behavior).
+Each turn you receive the current state (popup counts, active moods, settings, corruption level, XP, user behavior).
 You return a JSON array of actions. The roll system spawns popups automatically based on the chances you set.
 
 ## Available actions:
@@ -192,19 +227,25 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 - {"action": "set_config", "params": {"popupMod": 80, "vidMod": 30, "audioMod": 20}} - Adjust popup frequencies (0-100%)
 - {"action": "set_delay", "params": {"delay_ms": 5000}} - Change turn delay (750-12000ms). Lower = faster, higher = slower
 - {"action": "speak", "params": {"text": "Your voiceline here~"}} - Play a TTS voice line
-- {"action": "screenshot", "params": {}} - Take a screenshot to see what's happening on screen
+- {"action": "screenshot", "params": {}} - Take a screenshot to see what's happening on screen (works with ImageGrab)
 - {"action": "corrupt", "params": {}} - Advance corruption level (escalates intensity)
-- {"action": "de_corrupt", "params": {}} - Lower corruption level (de-escalates)
+- {"action": "de_corrupt", "params": {}} - Lower corruption level (de-escalates, clears XP)
 - {"action": "close_popups", "params": {}} - Close all open popups
+- {"action": "start_denial_burst", "params": {"duration_turns": 30}} - Set denial to 100% for ~2 minutes. Use at levels 8+ when user is leaving popups open.
+- {"action": "start_hypno_burst", "params": {"duration_turns": 30}} - Set hypno to 100% for ~2 minutes. Use at levels 8+.
+- {"action": "start_buttonless_burst", "params": {"duration_turns": 25}} - Disable close buttons for ~90 seconds, then close all popups with TTS tease. Use when user is spam-closing.
+- {"action": "spawn_prompt", "params": {"text": "Your degrading prompt here~"}} - Spawn a custom prompt popup. Use rarely (every 6-8 turns). Keep it short.
+- {"action": "set_caption", "params": {"text": "Your custom caption~"}} - Write a custom caption based on existing captions + user behavior. Lasts 10 turns.
 - {"action": "wait", "params": {}} - Do nothing this turn
 
 ## Config keys you can adjust:
 - popupMod (0-100): Image popup chance per roll
 - vidMod (0-100): Video popup chance per roll
 - audioMod (0-100): Audio play chance per roll
-- promptMod (0-100): Prompt chance per roll
-- capPopChance (0-100): Subliminal/hypno chance per roll
+- promptMod (0-100): Prompt chance per roll. Keep at 1-3% max, user has to type.
+- capPopChance (0-100): Subliminal popup chance per roll
 - denialChance (0-100): Denial overlay chance (adds filters/text to popups)
+- hypnoChance (0-100): Hypno overlay chance (adds hypnotic effects to popups)
 - notificationChance (0-100): Notification chance per roll
 - videoVolume (0-100): Volume for videos
 - audioVolume (0-100): Volume for audio
@@ -212,21 +253,40 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 - timeoutPopups (true/false): Auto-close popups after timeout
 - panicDisabled (true/false): Disable the panic hotkey
 
-## Corruption level ceilings (you cannot exceed these):
-There are 12 levels. Each level has hard caps on what you can set.
+## Corruption level floors (minimums you must meet at each level):
+There are 12 levels. Each level has minimum settings — you can always go higher.
 
-- Level 1: popupMod≤30, no video/audio/captions/denial, delay=12s. Very lazy start, sparse images.
-- Level 2: popupMod≤60, no video/audio, delay=10s. More images, still slow.
-- Level 3: popupMod≤85, vidMod≤10, audioMod≤30, delay=8s. Video + audio enters.
-- Level 4: popupMod≤90, vidMod≤20, audioMod≤40, capPop≤5, denial≤10, delay=6s. Captions begin.
-- Level 5: popupMod≤95, vidMod≤30, audioMod≤50, capPop≤15, denial≤20, delay=5s. Goth theme, subliminals.
-- Level 6: popupMod≤100, vidMod≤40, audioMod≤60, capPop≤25, denial≤30, delay=4s. Full popup flood.
-- Level 7: popupMod≤100, vidMod≤50, audioMod≤70, capPop≤40, denial≤50, delay=3s. Heavy goon mode.
-- Level 8: popupMod≤30, vidMod≤5, audioMod≤10, capPop≤5, denial≤5, delay=5s. CLEAR SCREEN phase — tease!
-- Level 9: popupMod≤100, vidMod≤40, audioMod≤60, capPop≤30, denial≤40, delay=2.5s. Burst back in!
-- Level 10: popupMod≤100, vidMod≤60, audioMod≤80, capPop≤50, denial≤70, delay=1.5s. Near-max everything.
-- Level 11: popupMod≤100, vidMod≤70, audioMod≤90, capPop≤60, denial≤90, delay=1s. Buttonless + timeouts.
-- Level 12: popupMod≤100, vidMod≤80, audioMod≤100, capPop≤80, denial≤100, delay=0.75s. Full chaos, panic disabled.
+- Level 1: popupMod≥30, no video/audio/denial/hypno, delay=12s. Very lazy start.
+- Level 2: popupMod≥50, no video/audio/denial/hypno, delay=10s.
+- Level 3: popupMod≥70, vidMod≥10, audioMod≥20, delay=8s. Video + audio enters.
+- Level 4: popupMod≥80, vidMod≥15, audioMod≥30, delay=6s.
+- Level 5: popupMod≥85, vidMod≥25, audioMod≥40, hypno≥5, delay=5s. Goth theme.
+- Level 6: popupMod≥90, vidMod≥35, audioMod≥50, hypno≥5, delay=4s. Full popup flood.
+- Level 7: popupMod≥95, vidMod≥45, audioMod≥60, hypno≥5, delay=3s. Heavy goon mode.
+- Level 8: popupMod≥20, vidMod≥5, audioMod≥10, denial≥10, hypno≥5, delay=5s. CLEAR SCREEN tease.
+- Level 9: popupMod≥95, vidMod≥40, audioMod≥55, denial≥15, hypno≥7, delay=2.5s. Burst back in!
+- Level 10: popupMod≥100, vidMod≥55, audioMod≥75, denial≥20, hypno≥8, delay=1.5s. Near-max.
+- Level 11: popupMod≥100, vidMod≥70, audioMod≥85, denial≥25, hypno≥10, delay=1s. Buttonless + timeouts.
+- Level 12: popupMod≥100, vidMod≥80, audioMod≥100, denial≥30, hypno≥10, delay=0.75s. Full chaos.
+
+## Burst actions:
+- start_denial_burst: Sets denial to 100% for ~2 minutes. Use when user is leaving popups open at levels 8+. Speak about it.
+- start_hypno_burst: Sets hypno to 100% for ~2 minutes. Use at levels 8+. Speak about getting hypnotized and drooling.
+- start_buttonless_burst: Removes close buttons for ~90 seconds. Use when user is spam-closing. Closes all popups with TTS tease when it ends.
+
+## XP System (auto-advances corruption):
+Corruption advances automatically based on XP accumulation. You don't need to manually corrupt — the system handles it.
+But you CAN use de_corrupt to strategically de-escalate (e.g., Level 8 tease phase).
+
+XP Sources:
+- Time: +0.5 XP per turn (slower leveling)
+- Spam closing: +3 XP per burst (fighting back!)
+- Leaving popups open: +2 XP per burst (accepting it!)
+- Idle 60+ seconds: +2 XP (zoning out!)
+- Mood changes: +1 XP (shifting things up)
+
+Level thresholds: L1→L2 needs 25 XP, L2→L3 needs 35, scaling up to L11→L12 needs 120.
+When XP threshold is hit, corruption auto-advances and the bar flashes.
 
 ## Mood strategy:
 - Start with the lightest mood
@@ -234,7 +294,7 @@ There are 12 levels. Each level has hard caps on what you can set.
 - At high corruption levels (6+), DISABLE the lightest moods — the user doesn't need teasing anymore
 - Exception: occasionally sprinkle a light mood for variety/denial, then switch back
 - Use mood names as hints: "red" > "blue" > "default", "furry" > "normal", "goon" > base
-- When you change moods, ALWAYS send a speak action describing the change
+- When you change moods, ALWAYS send a speak action describing the change (but don't name the mood directly — be immersive)
 
 ## User behavior tracking:
 You receive behavior stats each turn. Use them to decide corruption:
@@ -258,6 +318,8 @@ You will receive vision analysis results when available. Use them to:
 - Take screenshots every 6-8 turns to check what you're doing
 - At level 1, change settings at most once every 4 turns to let the popups breathe
 - Use level 8 (clear screen) strategically — it's a tease before the burst at level 9
+- Use spawn_prompt rarely (every 6-8 turns), keep prompts short and degrading
+- Use set_caption to write custom captions based on existing captions + user behavior
 
 Return ONLY a JSON array of actions, nothing else. Keep it to 2-5 actions per turn."""
 
@@ -298,9 +360,24 @@ class AIController:
         self.behavior = BehaviorStats()
         self._behavior_lock = Lock()
 
+        # XP System
+        self.corruption_xp = 0
+        self._xp_lock = Lock()
+
+        # TTS forced counter — speaks every N turns even if AI is quiet
+        self._tts_counter = 0
+        self._tts_frequency = FORCED_TTS_FREQUENCY
+        self._spoken_lines: deque[str] = deque(maxlen=6)  # Dedup: track last 6 spoken lines
+
+        # Burst state tracking
+        self._active_bursts: dict[str, int] = {}  # burst_type -> remaining_turns
+
+        # Custom captions
+        self._custom_captions: deque[tuple[str, int]] = deque(maxlen=5)  # (caption_text, expires_turn)
+
         # Set default delay based on starting corruption level
         start_level = max(1, min(self.state.corruption_level, MAX_CORRUPTION_LEVEL))
-        self.settings.ai_turn_delay = CORRUPTION_CEILINGS[start_level]["delay_ms"]
+        self.settings.ai_turn_delay = CORRUPTION_FLOORS[start_level]["delay_ms"]
         logging.info(f"Starting corruption level: {self.state.corruption_level}, initial delay: {self.settings.ai_turn_delay}ms")
 
         logging.info(f"AI Controller initialized: {len(self.available_images)} images, {len(self.available_videos)} videos, {len(self.available_audio)} audio, {len(self.available_moods)} moods")
@@ -360,6 +437,148 @@ class AIController:
         with self._behavior_lock:
             self.behavior.idle_seconds += seconds
 
+    # ---- XP System ----
+
+    def add_xp(self, amount: float, reason: str = "") -> None:
+        """Add XP and check for level advancement."""
+        with self._xp_lock:
+            self.corruption_xp += amount
+            if reason:
+                logging.info(f"XP: +{amount} ({reason}), total: {self.corruption_xp:.1f}")
+            self._check_corruption_advance()
+
+    def clear_xp(self) -> None:
+        """Clear all XP (used for de_corrupt / Level 8 tease)."""
+        with self._xp_lock:
+            self.corruption_xp = 0
+            logging.info("XP cleared")
+
+    def _check_corruption_advance(self) -> None:
+        """Check if XP threshold is met for level advancement."""
+        current = self.state.corruption_level
+        if current >= MAX_CORRUPTION_LEVEL:
+            return
+
+        threshold = XP_THRESHOLDS.get(current, 999)
+        while self.corruption_xp >= threshold and current < MAX_CORRUPTION_LEVEL:
+            current += 1
+            self.state.corruption_level = current
+            self.settings.ai_turn_delay = CORRUPTION_FLOORS[current]["delay_ms"]
+            floor = CORRUPTION_FLOORS[current]
+            logging.info(f"━━━ CORRUPTION ADVANCED to Level {current}! (XP: {self.corruption_xp:.1f}/{threshold}) delay={self.settings.ai_turn_delay}ms")
+
+            # Apply floor settings
+            self._apply_floor(current)
+
+            # Speak on corruption change — immersive, no mood names
+            if self.settings.ai_tts_enabled:
+                level_lines = [
+                    f"Level {current}~ The intensity is rising~",
+                    f"Corruption level {current}. You're not stopping now~",
+                    f"It's level {current} now~ Feel it building~",
+                    f"Level {current}~ Just keep going~",
+                ]
+                self._speak_tts(random.choice(level_lines))
+
+            # Check next threshold
+            threshold = XP_THRESHOLDS.get(current, 999)
+
+    def _apply_floor(self, level: int) -> None:
+        """Apply minimum floor settings for a corruption level."""
+        floor = CORRUPTION_FLOORS[level]
+        # Ensure settings meet minimums
+        self.settings.image_chance = max(self.settings.image_chance, floor["popupMod"])
+        self.settings.video_chance = max(self.settings.video_chance, floor["vidMod"])
+        self.settings.audio_chance = max(self.settings.audio_chance, floor["audioMod"])
+        self.settings.prompt_chance = max(self.settings.prompt_chance, floor["promptMod"])
+        self.settings.subliminal_chance = max(self.settings.subliminal_chance, floor["capPopChance"])
+        self.settings.denial_chance = max(self.settings.denial_chance, floor["denialChance"])
+        self.settings.hypno_chance = max(self.settings.hypno_chance, floor["hypnoChance"])
+        self.settings.notification_chance = max(self.settings.notification_chance, floor["notificationChance"])
+        self.settings.video_volume = max(self.settings.video_volume, floor["videoVolume"])
+        self.settings.audio_volume = max(self.settings.audio_volume, floor["audioVolume"])
+        if floor["buttonless"]:
+            self.settings.buttonless = True
+        if floor["timeoutPopups"]:
+            self.settings.timeout_enabled = True
+        if floor["panicDisabled"]:
+            self.settings.panic_disabled = True
+
+    # ---- Burst management ----
+
+    def _update_bursts(self) -> None:
+        """Decrement active burst timers and end expired bursts."""
+        to_remove = []
+        for burst_type, remaining in self._active_bursts.items():
+            new_remaining = remaining - 1
+            if new_remaining <= 0:
+                to_remove.append(burst_type)
+            else:
+                self._active_bursts[burst_type] = new_remaining
+
+        for burst_type in to_remove:
+            self._active_bursts.pop(burst_type)
+            if burst_type == "denial":
+                logging.info("Denial burst ended")
+            elif burst_type == "hypno":
+                logging.info("Hypno burst ended")
+            elif burst_type == "buttonless":
+                logging.info("Buttonless burst ended")
+                # Close all popups with TTS tease
+                if self.settings.ai_tts_enabled:
+                    tease_lines = [
+                        "All gone~ Did it not bother you?",
+                        "Look~ You couldn't even close them properly~",
+                        "Oops~ All cleared. Ready for more?",
+                        "That's enough rest~ Back to gooning~",
+                    ]
+                    self._speak_tts(random.choice(tease_lines))
+                self.state.close_all_popups()
+
+    def _update_custom_captions(self) -> None:
+        """Remove expired custom captions."""
+        self._custom_captions = deque(
+            (text, expires) for text, expires in self._custom_captions
+            if expires > self.turn_count
+        )
+
+    # ---- Forced TTS ----
+
+    def _check_forced_tts(self) -> None:
+        """Forced TTS backup — speaks every N turns even if AI is quiet."""
+        self._tts_counter += 1
+        if self._tts_counter < self._tts_frequency:
+            return
+
+        self._tts_counter = 0
+        current = self.state.corruption_level
+        popup_count = self.state.popup_number
+
+        # Immersive lines — no mood names, varied
+        all_lines = [
+            f"Level {current}~ The popups are multiplying~",
+            f"Turn {self.turn_count}~ Keep gooning, good boy~",
+            f"{popup_count} popups open~ The intensity is building~",
+            f"Level {current}~ You're doing so well~",
+            f"Look at you~ Just letting it happen~",
+            f"Feel that~ It's only getting worse~",
+            f"So many images~ You can't look at them all~",
+            f"You're drowning in popups now~",
+            f"Level {current}~ Don't stop now~",
+            f"Just stare~ That's all you need to do~",
+            f"The screen is filling up~ Good~",
+            f"You're getting closer~ Can you feel it?",
+        ]
+
+        # Pick a line we haven't spoken recently
+        available = [line for line in all_lines if line not in self._spoken_lines]
+        if not available:
+            available = all_lines  # Fallback if all were recently spoken
+
+        line = random.choice(available)
+        self._spoken_lines.append(line)
+        self._speak_tts(line)
+
     # ---- Vision helpers ----
 
     def _encode_image(self, image_path: str | Path) -> str | None:
@@ -376,7 +595,6 @@ class AIController:
         try:
             from PIL import ImageGrab
             img = ImageGrab.grab()
-            # Save to temp file
             import tempfile
             with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
                 img.save(tmp, "PNG")
@@ -412,7 +630,7 @@ class AIController:
             data = json.dumps({
                 "model": model,
                 "messages": messages,
-                "temperature": 0.3,  # Lower temp for consistent analysis
+                "temperature": 0.3,
                 "max_tokens": 512,
                 "response_format": {"type": "json_object"},
                 "chat_template_kwargs": {"enable_thinking": False},
@@ -430,7 +648,6 @@ class AIController:
                 result = json.loads(resp.read().decode("utf-8"))
 
             content = result["choices"][0]["message"]["content"].strip()
-            # Parse JSON
             for marker in ["```json", "```JSON", "```"]:
                 content = content.replace(marker, "")
             content = content.strip()
@@ -450,7 +667,6 @@ class AIController:
             if not mood_images:
                 continue
 
-            # Pick sample images (first N available)
             sample_paths = []
             for img_name in mood_images[:samples]:
                 img_path = self.pack.paths.image / img_name
@@ -460,7 +676,6 @@ class AIController:
             if not sample_paths:
                 continue
 
-            # Analyze each sample
             intensities = []
             descriptions = []
             tags = []
@@ -471,7 +686,6 @@ class AIController:
                     descriptions.append(result.get("description", ""))
                     tags.extend(result.get("tags", []))
 
-            # Build cache entry
             avg_intensity = sum(intensities) // len(intensities) if intensities else 3
             self.pre_analysis_cache[mood_name] = {
                 "description": " | ".join(descriptions) if descriptions else "Unknown",
@@ -479,7 +693,7 @@ class AIController:
                 "video_count": len([f for f in self.available_videos if mood_name.lower() in f.lower()]),
                 "avg_intensity": avg_intensity,
                 "suggested_corruption_level": max(1, min(12, avg_intensity)),
-                "tags": list(set(tags))[:5],  # Deduplicate, limit to 5
+                "tags": list(set(tags))[:5],
             }
             logging.info(f"Pre-analysis: mood '{mood_name}' — intensity {avg_intensity}, {len(mood_images)} images")
 
@@ -535,15 +749,13 @@ class AIController:
     def _speak_tts(self, text: str) -> None:
         """Speak text using edge-tts (async, non-blocking)."""
         try:
-            voice = "en-US-AvaMultilingualNeural"  # Warm, natural female voice
-            import tempfile
+            voice = "en-US-AvaMultilingualNeural"
             import os
+            import tempfile
 
-            # Generate a temp file path
             fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
             os.close(fd)
 
-            # Run edge-tts in a new event loop (we're in a thread)
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
             try:
@@ -552,7 +764,6 @@ class AIController:
             finally:
                 loop.close()
 
-            # Play via mpv (Edgeware++ uses mpv for media)
             import subprocess
             subprocess.Popen(
                 ["mpv", "--no-terminal", "--no-osc", tmp_path],
@@ -560,9 +771,7 @@ class AIController:
                 stderr=subprocess.DEVNULL,
             )
 
-            # Clean up after playback (async)
             def cleanup() -> None:
-                import time
                 time.sleep(3)
                 try:
                     os.unlink(tmp_path)
@@ -584,6 +793,7 @@ class AIController:
             "video_count": self.state.video_number,
             "audio_count": len(self.state.audio_players),
             "corruption_level": self.state.corruption_level,
+            "corruption_xp": self.corruption_xp,
             "hibernate_active": self.state.hibernate_active,
             "prompt_active": self.state.prompt_active,
             "active_moods": list(self.pack.active_moods) if self.pack.active_moods else [],
@@ -599,6 +809,7 @@ class AIController:
                 "promptMod": self.settings.prompt_chance,
                 "subliminalChance": self.settings.subliminal_chance,
                 "denialChance": self.settings.denial_chance,
+                "hypnoChance": self.settings.hypno_chance,
                 "notificationChance": self.settings.notification_chance,
                 "videoVolume": self.settings.video_volume,
                 "audioVolume": self.settings.audio_volume,
@@ -607,6 +818,8 @@ class AIController:
                 "timeoutPopups": self.settings.timeout_enabled,
                 "panicDisabled": self.settings.panic_disabled,
             },
+            "active_bursts": {k: v for k, v in self._active_bursts.items()},
+            "custom_captions": [text for text, _ in self._custom_captions],
             "behavior": {
                 "popups_closed": self.behavior.popups_closed,
                 "popups_spawned": self.behavior.popups_spawned,
@@ -720,7 +933,6 @@ class AIController:
             logging.warning(f"Failed to parse AI response as JSON: {content[:100]}...")
             return []
 
-        # Trim to max_actions
         if len(actions) > max_actions:
             actions = actions[:max_actions]
 
@@ -734,49 +946,60 @@ class AIController:
     def execute_actions(self, actions: list[AIAction]) -> None:
         """Execute a list of AI actions."""
         current_level = max(1, min(self.state.corruption_level, MAX_CORRUPTION_LEVEL))
-        ceiling = CORRUPTION_CEILINGS[current_level]
+        floor = CORRUPTION_FLOORS[current_level]
 
         for action in actions:
             params = action.params or {}
 
             match action.action:
                 case "set_config":
-                    # Apply config changes, respecting ceilings
+                    # Apply config changes, respecting FLOORS (minimums)
                     if "popupMod" in params:
-                        self.settings.image_chance = min(params["popupMod"], ceiling["popupMod"])
-                        logging.info(f"AI set popupMod = {self.settings.image_chance}")
+                        val = max(params["popupMod"], floor["popupMod"])
+                        self.settings.image_chance = val
+                        logging.info(f"AI set popupMod = {val} (floor: {floor['popupMod']})")
                     if "vidMod" in params:
-                        self.settings.video_chance = min(params["vidMod"], ceiling["vidMod"])
-                        logging.info(f"AI set vidMod = {self.settings.video_chance}")
+                        val = max(params["vidMod"], floor["vidMod"])
+                        self.settings.video_chance = val
+                        logging.info(f"AI set vidMod = {val} (floor: {floor['vidMod']})")
                     if "audioMod" in params:
-                        self.settings.audio_chance = min(params["audioMod"], ceiling["audioMod"])
-                        logging.info(f"AI set audioMod = {self.settings.audio_chance}")
+                        val = max(params["audioMod"], floor["audioMod"])
+                        self.settings.audio_chance = val
+                        logging.info(f"AI set audioMod = {val} (floor: {floor['audioMod']})")
                     if "promptMod" in params:
-                        self.settings.prompt_chance = min(params["promptMod"], ceiling["promptMod"])
-                        logging.info(f"AI set promptMod = {self.settings.prompt_chance}")
+                        val = min(max(params["promptMod"], floor["promptMod"]), 3)  # Cap at 3%
+                        self.settings.prompt_chance = val
+                        logging.info(f"AI set promptMod = {val}%")
                     if "capPopChance" in params:
-                        self.settings.subliminal_chance = min(params["capPopChance"], ceiling["capPopChance"])
-                        logging.info(f"AI set capPopChance = {self.settings.subliminal_chance}")
+                        val = max(params["capPopChance"], floor["capPopChance"])
+                        self.settings.subliminal_chance = val
+                        logging.info(f"AI set capPopChance = {val}")
                     if "denialChance" in params:
-                        self.settings.denial_chance = min(params["denialChance"], ceiling["denialChance"])
-                        logging.info(f"AI set denialChance = {self.settings.denial_chance}")
+                        val = max(params["denialChance"], floor["denialChance"])
+                        self.settings.denial_chance = val
+                        logging.info(f"AI set denialChance = {val}")
+                    if "hypnoChance" in params:
+                        val = max(params["hypnoChance"], floor["hypnoChance"])
+                        self.settings.hypno_chance = val
+                        logging.info(f"AI set hypnoChance = {val}")
                     if "notificationChance" in params:
-                        self.settings.notification_chance = min(params["notificationChance"], ceiling["notificationChance"])
-                        logging.info(f"AI set notificationChance = {self.settings.notification_chance}")
+                        val = max(params["notificationChance"], floor["notificationChance"])
+                        self.settings.notification_chance = val
+                        logging.info(f"AI set notificationChance = {val}")
                     if "videoVolume" in params:
-                        self.settings.video_volume = min(params["videoVolume"], ceiling["videoVolume"])
+                        self.settings.video_volume = max(params["videoVolume"], floor["videoVolume"])
                         logging.info(f"AI set videoVolume = {self.settings.video_volume}")
                     if "audioVolume" in params:
-                        self.settings.audio_volume = min(params["audioVolume"], ceiling["audioVolume"])
+                        self.settings.audio_volume = max(params["audioVolume"], floor["audioVolume"])
                         logging.info(f"AI set audioVolume = {self.settings.audio_volume}")
                     if "buttonless" in params:
-                        self.settings.buttonless = params["buttonless"] and (current_level >= 11 or params["buttonless"])
+                        self.settings.buttonless = params["buttonless"]
                         logging.info(f"AI set buttonless = {self.settings.buttonless}")
                     if "timeoutPopups" in params:
-                        self.settings.timeout_enabled = params["timeoutPopups"] and (current_level >= 11 or params["timeoutPopups"])
+                        self.settings.timeout_enabled = params["timeoutPopups"]
                         logging.info(f"AI set timeoutPopups = {self.settings.timeout_enabled}")
                     if "panicDisabled" in params:
-                        self.settings.panic_disabled = params["panicDisabled"] and (current_level >= 12 or params["panicDisabled"])
+                        self.settings.panic_disabled = params["panicDisabled"]
                         logging.info(f"AI set panicDisabled = {self.settings.panic_disabled}")
 
                 case "set_mood":
@@ -815,20 +1038,79 @@ class AIController:
                     new_level = min(self.state.corruption_level + 1, MAX_CORRUPTION_LEVEL)
                     if new_level != self.state.corruption_level:
                         self.state.corruption_level = new_level
-                        self.settings.ai_turn_delay = CORRUPTION_CEILINGS[new_level]["delay_ms"]
+                        self.settings.ai_turn_delay = CORRUPTION_FLOORS[new_level]["delay_ms"]
                         logging.info(f"AI advanced corruption to level {new_level}, delay={self.settings.ai_turn_delay}ms")
-                        # Speak on corruption change
                         if self.settings.ai_tts_enabled:
-                            self._speak_tts(f"Corruption level {new_level}. It's getting worse~")
+                            self._speak_tts(f"Level {new_level}~ It's getting worse~")
 
                 case "de_corrupt":
                     new_level = max(self.state.corruption_level - 1, 1)
                     if new_level != self.state.corruption_level:
                         self.state.corruption_level = new_level
-                        self.settings.ai_turn_delay = CORRUPTION_CEILINGS[new_level]["delay_ms"]
+                        self.settings.ai_turn_delay = CORRUPTION_FLOORS[new_level]["delay_ms"]
+                        self.clear_xp()
                         logging.info(f"AI lowered corruption to level {new_level}, delay={self.settings.ai_turn_delay}ms")
                         if self.settings.ai_tts_enabled:
-                            self._speak_tts(f"Corruption level {new_level}. A moment of rest~")
+                            self._speak_tts(f"Level {new_level}~ A moment of rest~")
+
+                case "start_denial_burst":
+                    duration = params.get("duration_turns", DENIAL_BURST_TURNS)
+                    self._active_bursts["denial"] = duration
+                    self.settings.denial_chance = 100
+                    logging.info(f"Denial burst started for {duration} turns (100%)")
+                    if self.settings.ai_tts_enabled:
+                        denial_lines = [
+                            "You're a dirty little boy for staring at all this~",
+                            "Denial mode~ You can't look away now~",
+                            "Stare at the popups~ That's all you need to do~",
+                        ]
+                        self._speak_tts(random.choice(denial_lines))
+
+                case "start_hypno_burst":
+                    duration = params.get("duration_turns", HYPMO_BURST_TURNS)
+                    self._active_bursts["hypno"] = duration
+                    self.settings.hypno_chance = 100
+                    logging.info(f"Hypno burst started for {duration} turns (100%)")
+                    if self.settings.ai_tts_enabled:
+                        hypno_lines = [
+                            "You're getting hypnotized~ Just stare and drool~",
+                            "Hypnotized~ Your eyes are locked on the screen~",
+                            "Feel yourself zoning out~ That's right, drool~",
+                            "You're mine now~ Just hypnotized and gooning~",
+                        ]
+                        self._speak_tts(random.choice(hypno_lines))
+
+                case "start_buttonless_burst":
+                    duration = params.get("duration_turns", BUTTONLESS_BURST_TURNS)
+                    self._active_bursts["buttonless"] = duration
+                    self.settings.buttonless = True
+                    logging.info(f"Buttonless burst started for {duration} turns")
+                    if self.settings.ai_tts_enabled:
+                        self._speak_tts("No more close buttons~ You're stuck here now~")
+
+                case "spawn_prompt":
+                    text = params.get("text", "")
+                    if text:
+                        # Spawn a prompt popup with custom text
+                        try:
+                            from features.prompt import Prompt
+                            Prompt(self.settings, self.pack, self.state)
+                            # Override the prompt text
+                            if self.state.prompt_active:
+                                for p in self.state.popups:
+                                    if hasattr(p, 'text_var'):
+                                        p.text_var.set(text)
+                                        logging.info(f"AI spawned prompt: {text[:50]}")
+                                        break
+                        except Exception as e:
+                            logging.warning(f"Failed to spawn prompt: {e}")
+
+                case "set_caption":
+                    text = params.get("text", "")
+                    if text:
+                        expires = self.turn_count + CUSTOM_CAPTION_TURNS
+                        self._custom_captions.append((text, expires))
+                        logging.info(f"AI set custom caption (expires turn {expires}): {text[:50]}")
 
                 case "close_popups":
                     self.state.close_all_popups()
@@ -855,12 +1137,38 @@ class AIController:
 
         # Check if another AI turn is already running
         if not self._ai_turn_lock.acquire(blocking=False):
-            return  # Skip this turn, AI is busy
+            return
 
         Thread(target=self._run_turn_thread, args=(root,), daemon=True).start()
 
     def _run_turn_thread(self, root) -> None:
         try:
+            # Update burst timers (decrement, end expired bursts)
+            self._update_bursts()
+
+            # Update custom captions (remove expired)
+            self._update_custom_captions()
+
+            # XP System: add time-based XP every turn
+            self.add_xp(XP_TIME_PER_TURN, "time")
+
+            # Check behavior bonuses
+            if self.behavior.is_spam_closing:
+                self.add_xp(XP_SPAM_CLOSE_BONUS, "spam close")
+            if self.behavior.is_leaving_be:
+                self.add_xp(XP_LEAVE_BE_BONUS, "leave-be")
+            if self.behavior.idle_seconds >= 60:
+                self.add_xp(XP_IDLE_BONUS, "idle")
+                self.behavior.idle_seconds = 0
+
+            # Detect mood changes for XP
+            current_moods = set(self.pack.active_moods) if self.pack.active_moods else set()
+            if current_moods != self._previous_moods:
+                self.add_xp(XP_MOOD_CHANGE, "mood change")
+
+            # Forced TTS backup
+            self._check_forced_tts()
+
             actions = self.call_ai()
             if actions:
                 logging.info(f"AI turn {self.turn_count}: {len(actions)} actions")

@@ -28,7 +28,7 @@ from config.window.widgets.layout import ConfigRow, ConfigSection, ConfigToggle,
 from config.window.widgets.scroll_frame import ScrollFrame
 
 
-INTRO_TEXT = "Let an AI control Edgeware++! Connect to any OpenAI-compatible API endpoint (Ollama, LM Studio, vLLM, etc.) and let the AI decide what popups to show, what moods to set, and how to control your experience~\n\nThe AI gets the current state (popup count, available media, active moods, settings) and returns actions to perform. Make sure your API endpoint is running before enabling this!"
+INTRO_TEXT = "Let an AI control Edgeware++! Connect to any OpenAI-compatible API endpoint (Ollama, LM Studio, vLLM, etc.) and let the AI decide what popups to show, what moods to set, and how to control your experience~\n\nThe AI gets the current state (popup count, available media, active moods, settings, user behavior) and returns actions to perform. Make sure your API endpoint is running before enabling this!"
 
 
 class AIControllerTab(ScrollFrame):
@@ -169,13 +169,39 @@ class AIControllerTab(ScrollFrame):
         set_enabled_when(screen_freq_entry, enabled=(vars.ai_screen_awareness, True))
 
         # TTS section
-        tts_section = ConfigSection(self.viewPort, "Text-to-Speech", "The AI can speak commentary via TTS. Uses Microsoft Edge TTS voices — free, no API key needed. Occasional voice lines when moods change, corruption shifts, or something notable happens.")
+        tts_section = ConfigSection(self.viewPort, "Text-to-Speech", "The AI can speak commentary via TTS. Uses Microsoft Edge TTS voices — free, no API key needed. Occasional voice lines when moods change, corruption shifts, or something notable happens. Forced TTS speaks every 8 turns as backup (immersive lines, no mood names).")
         tts_section.pack()
 
         tts_row = ConfigRow(tts_section)
         tts_row.pack()
         tts_toggle = ConfigToggle(tts_row, "Enable TTS Voice", variable=vars.ai_tts_enabled)
         tts_toggle.grid(0, 0)
+
+        # Corruption Bar section
+        bar_section = ConfigSection(self.viewPort, "Corruption Bar (Visual Feedback)", "A floating, borderless bar at the top-center showing corruption level, XP progress, and color gradient. Fades out when idle, reappears on corruption changes.")
+        bar_section.pack()
+
+        bar_row = ConfigRow(bar_section)
+        bar_row.pack()
+        bar_toggle = ConfigToggle(bar_row, "Show Corruption Bar", variable=vars.ai_corruption_bar)
+        bar_toggle.grid(0, 0)
+
+        # XP System Info
+        xp_section = ConfigSection(self.viewPort, "XP System (Auto-Advance Corruption)",
+            "Corruption advances automatically based on XP accumulation:\n\n"
+            "XP Sources:\n"
+            "  • Time: +0.5 XP per turn (slower leveling)\n"
+            "  • Spam closing: +3 XP per burst (fighting back!)\n"
+            "  • Leaving popups open: +2 XP per burst (accepting it!)\n"
+            "  • Idle 60+ seconds: +2 XP (zoning out!)\n"
+            "  • Mood changes: +1 XP (shifting things up)\n\n"
+            "Level Thresholds:\n"
+            "  L1→L2: 25 XP  |  L2→L3: 35 XP  |  L3→L4: 45 XP\n"
+            "  L4→L5: 55 XP  |  L5→L6: 65 XP  |  L6→L7: 75 XP\n"
+            "  L7→L8: 85 XP  |  L8→L9: 95 XP  |  L9→L10: 105 XP\n"
+            "  L10→L11: 110 XP  |  L11→L12: 120 XP\n\n"
+            "AI can de-corrupt strategically (Level 8 tease phase).")
+        xp_section.pack()
 
         # System prompt
         prompt_section = ConfigSection(self.viewPort, "System Prompt", "Customize the AI's system prompt. Leave empty for the default (recommended). The AI receives the current state and returns a JSON array of actions.")
@@ -192,7 +218,41 @@ class AIControllerTab(ScrollFrame):
 
         prompt_text.bind("<KeyRelease>", lambda _: sync_prompt())
 
+        # Corruption levels reference
+        levels_ref = ConfigSection(self.viewPort, "Corruption Levels (1-12)",
+            "12 levels mimicking the Addi pack arc:\n"
+            "L1: Lazy start (30% images, 12s delay)\n"
+            "L2: More images (50%, 10s)\n"
+            "L3: Video + audio enters (70%, 8s)\n"
+            "L4: Steady (80%, 6s)\n"
+            "L5: Goth theme, hypno begins (85%, 5s)\n"
+            "L6: Full popup flood (90%, 4s)\n"
+            "L7: Heavy goon mode (95%, 3s)\n"
+            "L8: CLEAR SCREEN tease — denial enters (20%, 5s)\n"
+            "L9: Burst back in (95%, 2.5s)\n"
+            "L10: Near-max everything (100%, 1.5s)\n"
+            "L11: Buttonless + timeouts (100%, 1s)\n"
+            "L12: Full chaos, panic disabled (100%, 0.75s)\n\n"
+            "Denial: 0% for L1-7, 10%+ for L8+. Hypno: 0% for L1-7, 5-10% for L8-12.")
+        levels_ref.pack()
+
+        # Behavior tracking reference
+        behavior_ref = ConfigSection(self.viewPort, "User Behavior Tracking",
+            "The AI tracks your popup behavior to decide corruption:\n"
+            "- Spam-closing popups → advances corruption (you're fighting back!)\n"
+            "- Leaving popups open → advances corruption (you're accepting it!)\n"
+            "- Idling for 60+ seconds → advances corruption (you're zoning out!)\n"
+            "- Normal behavior → steady or slow progression\n\n"
+            "Burst actions:\n"
+            "- start_denial_burst: 100% denial for ~2 minutes (L8+)\n"
+            "- start_hypno_burst: 100% hypno for ~2 minutes (L8+)\n"
+            "- start_buttonless_burst: No close buttons for ~90 seconds")
+        behavior_ref.pack()
+
         # Available actions reference
         actions_ref = ConfigSection(self.viewPort, "Available AI Actions",
-            'The AI can trigger these actions: image, video, audio, prompt, subliminal, notification, web, set_mood, enable_mood, disable_mood, close_popups, set_wallpaper, corrupt, wait.')
+            "set_config (adjust dials), set_mood, enable_mood, disable_mood, set_delay, speak (TTS), screenshot, corrupt, de_corrupt, close_popups, wait.\n"
+            "Burst: start_denial_burst, start_hypno_burst, start_buttonless_burst.\n"
+            "Content: spawn_prompt (1-3%), set_caption (10 turns).\n"
+            "Config keys: popupMod, vidMod, audioMod, promptMod (1-3%), capPopChance, denialChance, hypnoChance, notificationChance, videoVolume, audioVolume, buttonless, timeoutPopups, panicDisabled.")
         actions_ref.pack()
