@@ -221,13 +221,13 @@ Each turn you receive the current state (popup counts, active moods, settings, c
 You return a JSON array of actions. The roll system spawns popups automatically based on the chances you set.
 
 ## Available actions:
+- {"action": "set_config", "params": {"popupMod": 80, "vidMod": 30, "audioMod": 20}} - Adjust popup frequencies (0-100%)
 - {"action": "set_mood", "params": {"moods": ["mood1", "mood2"]}} - Set which moods are active (controls media pool)
 - {"action": "enable_mood", "params": {"mood": "mood_name"}} - Add a mood to active pool
 - {"action": "disable_mood", "params": {"mood": "mood_name"}} - Remove a mood from active pool
-- {"action": "set_config", "params": {"popupMod": 80, "vidMod": 30, "audioMod": 20}} - Adjust popup frequencies (0-100%)
 - {"action": "set_delay", "params": {"delay_ms": 5000}} - Change turn delay (750-12000ms). Lower = faster, higher = slower
-- {"action": "speak", "params": {"text": "Your voiceline here~"}} - Play a TTS voice line
-- {"action": "screenshot", "params": {}} - Take a screenshot to see what's happening on screen (works with ImageGrab)
+- {"action": "speak", "params": {"text": "Your voiceline here~"}} - Play a TTS voice line (queued, never overlaps)
+- {"action": "screenshot", "params": {}} - Take a screenshot to see what's happening on screen
 - {"action": "corrupt", "params": {}} - Advance corruption level (escalates intensity)
 - {"action": "de_corrupt", "params": {}} - Lower corruption level (de-escalates, clears XP)
 - {"action": "close_popups", "params": {}} - Close all open popups
@@ -310,6 +310,17 @@ You will receive vision analysis results when available. Use them to:
 - Occasionally speak about what you see (every 4-6 vision analyses)
 - If screen is mostly empty and user seems to be ignoring popups, crank settings high for 1 turn as a "burst"
 
+## TTS variety rules (IMPORTANT):
+- Each speak line MUST be unique and different from the last 3 lines
+- Vary the topics: sometimes tease about popups, sometimes about going, sometimes about the images, sometimes about corruption
+- Do NOT repeat the same phrasing pattern (e.g. "The popups are multiplying~" then "The popups keep multiplying~")
+- Mix up sentence structure: short teases, longer descriptions, questions, commands
+- If user is spam-closing: tease about fighting back
+- If user is idle: tease about zoning out
+- If corruption just changed: comment on the intensity shift
+- If screen is full: comment on the chaos
+- If screen is empty: tease about the quiet before the storm
+
 ## Pacing strategy:
 - Wait 3-5 turns after changing settings before evaluating if it's working
 - Do NOT change settings every turn — most turns should just be "wait" or "speak"
@@ -364,7 +375,10 @@ class AIController:
         self.corruption_xp = 0
         self._xp_lock = Lock()
 
-        # TTS forced counter — speaks every N turns even if AI is quiet
+        # TTS queue — prevents overlapping speech
+        self._tts_queue: deque[str] = deque()
+        self._tts_lock = Lock()
+        self._tts_playing = False
         self._tts_counter = 0
         self._tts_frequency = FORCED_TTS_FREQUENCY
         self._spoken_lines: deque[str] = deque(maxlen=6)  # Dedup: track last 6 spoken lines
@@ -477,8 +491,10 @@ class AIController:
                     f"Corruption level {current}. You're not stopping now~",
                     f"It's level {current} now~ Feel it building~",
                     f"Level {current}~ Just keep going~",
+                    f"Level {current}~ Can you feel the difference?",
+                    f"Level {current}~ It's only going to get worse~",
                 ]
-                self._speak_tts(random.choice(level_lines))
+                self._enqueue_tts(random.choice(level_lines))
 
             # Check next threshold
             threshold = XP_THRESHOLDS.get(current, 999)
@@ -531,8 +547,10 @@ class AIController:
                         "Look~ You couldn't even close them properly~",
                         "Oops~ All cleared. Ready for more?",
                         "That's enough rest~ Back to gooning~",
+                        "Poof~ Now let the real fun begin~",
+                        "Rest time's over~",
                     ]
-                    self._speak_tts(random.choice(tease_lines))
+                    self._enqueue_tts(random.choice(tease_lines))
                 self.state.close_all_popups()
 
     def _update_custom_captions(self) -> None:
@@ -541,6 +559,64 @@ class AIController:
             (text, expires) for text, expires in self._custom_captions
             if expires > self.turn_count
         )
+
+    # ---- TTS Queue System ----
+
+    def _enqueue_tts(self, text: str) -> None:
+        """Add text to the TTS queue. Only one TTS plays at a time — no overlap."""
+        with self._tts_lock:
+            if not self._tts_queue:
+                self._spoken_lines.append(text)
+            self._tts_queue.append(text)
+            if not self._tts_playing:
+                Thread(target=self._tts_play_loop, daemon=True).start()
+
+    def _tts_play_loop(self) -> None:
+        """Play TTS lines one at a time from the queue."""
+        while True:
+            with self._tts_lock:
+                if not self._tts_queue:
+                    self._tts_playing = False
+                    return
+                text = self._tts_queue.popleft()
+
+            self._tts_playing = True
+            self._speak_tts_sync(text)
+
+    def _speak_tts_sync(self, text: str) -> None:
+        """Speak text using edge-tts (sync, blocking within the TTS thread)."""
+        try:
+            voice = "en-US-AvaMultilingualNeural"
+            import os
+            import tempfile
+
+            fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
+            os.close(fd)
+
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                communicate = edge_tts.Communicate(text, voice)
+                loop.run_until_complete(communicate.save(tmp_path))
+            finally:
+                loop.close()
+
+            import subprocess
+            subprocess.Popen(
+                ["mpv", "--no-terminal", "--no-osc", tmp_path],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+
+            # Clean up after audio finishes (~2s for short lines)
+            time.sleep(2)
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+        except Exception as e:
+            logging.warning(f"TTS failed: {e}")
 
     # ---- Forced TTS ----
 
@@ -554,20 +630,39 @@ class AIController:
         current = self.state.corruption_level
         popup_count = self.state.popup_number
 
-        # Immersive lines — no mood names, varied
+        # 30+ diverse lines — organized by theme for variety
         all_lines = [
-            f"Level {current}~ The popups are multiplying~",
-            f"Turn {self.turn_count}~ Keep gooning, good boy~",
-            f"{popup_count} popups open~ The intensity is building~",
-            f"Level {current}~ You're doing so well~",
-            f"Look at you~ Just letting it happen~",
-            f"Feel that~ It's only getting worse~",
+            # Popup-focused
+            f"The popups are multiplying~ {popup_count} and counting~",
             f"So many images~ You can't look at them all~",
-            f"You're drowning in popups now~",
-            f"Level {current}~ Don't stop now~",
-            f"Just stare~ That's all you need to do~",
-            f"The screen is filling up~ Good~",
+            "The screen is filling up~ Good~",
+            "You're drowning in popups now~",
+            # Corruption-focused
+            f"Level {current}~ The intensity is building~",
+            f"Feel that~ It's only getting worse~",
+            f"Corruption level {current}~ Don't stop now~",
             f"You're getting closer~ Can you feel it?",
+            # Teasing
+            "Just stare~ That's all you need to do~",
+            "Look at you~ Just letting it happen~",
+            "So obedient~ Keep going~",
+            "You're doing so well~",
+            # Turn-focused
+            f"Turn {self.turn_count}~ Keep gooning, good boy~",
+            # Behavior-reactive
+            "You're not going to close them all~",
+            "Every popup is another step deeper~",
+            "The more you resist, the more it builds~",
+            "Just relax and let the images wash over you~",
+            "Each one is designed to make you goon harder~",
+            "Your screen is a gallery now~",
+            "More popups are coming~ You can't escape~",
+            "It's like a wave~ One after another~",
+            "Every image is another drop in the bucket~",
+            "You're so close to losing control~",
+            "The popups know what you like~",
+            "They're getting bolder~",
+            "That's right~ Just keep staring~",
         ]
 
         # Pick a line we haven't spoken recently
@@ -576,8 +671,7 @@ class AIController:
             available = all_lines  # Fallback if all were recently spoken
 
         line = random.choice(available)
-        self._spoken_lines.append(line)
-        self._speak_tts(line)
+        self._enqueue_tts(line)
 
     # ---- Vision helpers ----
 
@@ -743,45 +837,6 @@ class AIController:
             Path(screen_path).unlink()
         except OSError:
             pass
-
-    # ---- TTS ----
-
-    def _speak_tts(self, text: str) -> None:
-        """Speak text using edge-tts (async, non-blocking)."""
-        try:
-            voice = "en-US-AvaMultilingualNeural"
-            import os
-            import tempfile
-
-            fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
-            os.close(fd)
-
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            try:
-                communicate = edge_tts.Communicate(text, voice)
-                loop.run_until_complete(communicate.save(tmp_path))
-            finally:
-                loop.close()
-
-            import subprocess
-            subprocess.Popen(
-                ["mpv", "--no-terminal", "--no-osc", tmp_path],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-
-            def cleanup() -> None:
-                time.sleep(3)
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
-
-            Thread(target=cleanup, daemon=True).start()
-
-        except Exception as e:
-            logging.warning(f"TTS failed: {e}")
 
     # ---- State & AI call ----
 
@@ -1028,7 +1083,7 @@ class AIController:
                 case "speak":
                     text = params.get("text", "")
                     if text and self.settings.ai_tts_enabled:
-                        self._speak_tts(text)
+                        self._enqueue_tts(text)
                         logging.info(f"AI speaks: {text}")
 
                 case "screenshot":
@@ -1041,7 +1096,7 @@ class AIController:
                         self.settings.ai_turn_delay = CORRUPTION_FLOORS[new_level]["delay_ms"]
                         logging.info(f"AI advanced corruption to level {new_level}, delay={self.settings.ai_turn_delay}ms")
                         if self.settings.ai_tts_enabled:
-                            self._speak_tts(f"Level {new_level}~ It's getting worse~")
+                            self._enqueue_tts(f"Level {new_level}~ It's getting worse~")
 
                 case "de_corrupt":
                     new_level = max(self.state.corruption_level - 1, 1)
@@ -1051,7 +1106,7 @@ class AIController:
                         self.clear_xp()
                         logging.info(f"AI lowered corruption to level {new_level}, delay={self.settings.ai_turn_delay}ms")
                         if self.settings.ai_tts_enabled:
-                            self._speak_tts(f"Level {new_level}~ A moment of rest~")
+                            self._enqueue_tts(f"Level {new_level}~ A moment of rest~")
 
                 case "start_denial_burst":
                     duration = params.get("duration_turns", DENIAL_BURST_TURNS)
@@ -1064,7 +1119,7 @@ class AIController:
                             "Denial mode~ You can't look away now~",
                             "Stare at the popups~ That's all you need to do~",
                         ]
-                        self._speak_tts(random.choice(denial_lines))
+                        self._enqueue_tts(random.choice(denial_lines))
 
                 case "start_hypno_burst":
                     duration = params.get("duration_turns", HYPMO_BURST_TURNS)
@@ -1078,7 +1133,7 @@ class AIController:
                             "Feel yourself zoning out~ That's right, drool~",
                             "You're mine now~ Just hypnotized and gooning~",
                         ]
-                        self._speak_tts(random.choice(hypno_lines))
+                        self._enqueue_tts(random.choice(hypno_lines))
 
                 case "start_buttonless_burst":
                     duration = params.get("duration_turns", BUTTONLESS_BURST_TURNS)
@@ -1086,7 +1141,7 @@ class AIController:
                     self.settings.buttonless = True
                     logging.info(f"Buttonless burst started for {duration} turns")
                     if self.settings.ai_tts_enabled:
-                        self._speak_tts("No more close buttons~ You're stuck here now~")
+                        self._enqueue_tts("No more close buttons~ You're stuck here now~")
 
                 case "spawn_prompt":
                     text = params.get("text", "")

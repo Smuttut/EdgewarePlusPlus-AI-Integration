@@ -20,12 +20,11 @@ Corruption Bar — A floating, borderless bar at the top-center of the screen sh
 - Corruption level (1-12) as text
 - XP progress bar — fills toward next level
 - Color gradient — blue (L1) → orange (L6) → red (L10) → black (L12)
-- Fades out when idle, reappears when corruption changes or on corruption turns
+- Always visible when enabled (fade-out disabled to prevent disappearing)
 """
 
 import logging
-import time
-from tkinter import Frame, Label, Toplevel, Canvas, PhotoImage, TclError
+from tkinter import Frame, Label, Toplevel, Canvas, TclError
 
 from config.settings import Settings
 from state import State
@@ -63,7 +62,6 @@ class CorruptionBar:
         self.root = root
         self.last_level = state.corruption_level
         self.last_xp = 0
-        self.fade_timer = 0
         self.visible = True
 
         # Bar dimensions
@@ -73,10 +71,8 @@ class CorruptionBar:
 
         # Create the bar window
         self.window = Toplevel(root)
-        self.window.withdraw()  # Hidden by default
         self.window.overrideredirect(True)
         self.window.attributes("-topmost", True)
-        self.window.attributes("-alpha", 0.0)  # Start invisible
 
         # Frame for layout
         self.frame = Frame(self.window, bg="#1a1a1a", padx=self.padding, pady=5)
@@ -118,7 +114,10 @@ class CorruptionBar:
         # Position at top-center
         self._position_bar()
 
-        # Start update loop
+        # Show immediately
+        self.window.deiconify()
+
+        # Start update loop via Tk after()
         self._update_loop()
 
     def _position_bar(self) -> None:
@@ -141,9 +140,8 @@ class CorruptionBar:
             self.last_level = current_level
             self._flash_effect()
 
-        # Always show when level changes
-        if level_changed:
-            self._show()
+        # Make sure it's visible
+        self._show()
 
         # Update visual
         color = LEVEL_COLORS.get(current_level, "#4a90d9")
@@ -163,44 +161,45 @@ class CorruptionBar:
         # Update XP text
         self.xp_label.config(text=f"XP: {current_xp}/{threshold}")
 
-        # Fade out after 3 seconds of no changes
-        self.fade_timer = 3.0
-        self._show()
-
     def _show(self) -> None:
-        """Make the bar visible with fade-in."""
+        """Make the bar visible."""
         if not self.visible:
             self.visible = True
             self.window.deiconify()
+            try:
+                self.window.attributes("-alpha", 1.0)
+            except TclError:
+                pass
 
     def _flash_effect(self) -> None:
-        """Flash the bar when corruption level changes."""
+        """Flash the bar when corruption level changes (non-blocking)."""
         try:
-            for i in range(6):
-                if i % 2 == 0:
-                    self.window.attributes("-alpha", 1.0)
-                else:
-                    self.window.attributes("-alpha", 0.3)
-                self.window.update()
-                time.sleep(0.1)
-            self.window.attributes("-alpha", 1.0)
+            self._flash_step(0, 6)
+        except TclError:
+            pass
+
+    def _flash_step(self, step: int, total: int) -> None:
+        """Recursive flash animation using Tk after()."""
+        try:
+            if step >= total:
+                self.window.attributes("-alpha", 1.0)
+                return
+
+            if step % 2 == 0:
+                self.window.attributes("-alpha", 1.0)
+            else:
+                self.window.attributes("-alpha", 0.3)
+            self.window.update()
+            self.root.after(100, lambda: self._flash_step(step + 1, total))
         except TclError:
             pass
 
     def _update_loop(self) -> None:
-        """Periodically check if bar should fade out."""
-        if self.fade_timer > 0:
-            self.fade_timer -= 0.5
-            if self.fade_timer <= 0:
-                # Fade out
-                try:
-                    for alpha in [0.8, 0.5, 0.2, 0.0]:
-                        self.window.attributes("-alpha", alpha)
-                        self.window.update()
-                        time.sleep(0.15)
-                    self.visible = False
-                except TclError:
-                    pass
+        """Periodically ensure bar is visible (no fade-out)."""
+        try:
+            self.window.update()
+        except TclError:
+            return
         self.root.after(500, self._update_loop)
 
     def destroy(self) -> None:
