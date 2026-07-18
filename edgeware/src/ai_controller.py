@@ -716,150 +716,7 @@ class AIController:
             return base64.b64encode(buf.getvalue()).decode("utf-8")
         except (OSError, IOError) as e:
             logging.warning(f"Failed to encode image {image_path}: {e}")
-            return None
-
-    def _capture_screen(self) -> str | None:
-        """Take a screenshot of the desktop and return a temp file path."""
-        import os
-        import platform
-        import subprocess
-        import tempfile
-
-        # Save a copy to screenshots folder for debugging
-        _debug_save = lambda path: self._save_debug_screenshot(path)
-
-        if platform.system() == "Linux":
-            return self._capture_linux(_debug_save)
-        elif platform.system() == "Windows":
-            return self._capture_windows(_debug_save)
-        return None
-
-    def _capture_linux(self, _debug_save) -> str | None:
-        """Linux screenshot — tries compositor-aware tools first."""
-        import os
-        import subprocess
-        import tempfile
-
-        display = os.environ.get("DISPLAY", ":0")
-
-        # Detect desktop environment
-        de = "unknown"
-        try:
-            from os_utils.linux_utils import get_desktop_environment
-            de = get_desktop_environment()
-        except Exception:
-            de = os.environ.get("XDG_CURRENT_DESKTOP", "unknown").lower().split(":")[0]
-
-        # Method 1: GNOME 46+ D-Bus (compositor-aware, built into GNOME Shell)
-        if de in ("gnome", "ubuntu", "cinnamon"):
-            try:
-                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-                    path = tmp.name
-                # Call GNOME Shell Screenshot D-Bus method
-                subprocess.run(
-                    ["gdbus", "call", "--session",
-                     "--dest", "org.gnome.Shell",
-                     "--object-path", "/org/gnome/Shell/Screenshot",
-                     "--method", "org.gnome.Shell.Screenshot.Screenshot",
-                     "false", "false", path],
-                    check=True, capture_output=True, timeout=10,
-                )
-                if os.path.getsize(path) > 1000:
-                    _debug_save(path)
-                    return path
-            except Exception:
-                pass
-
-            # Fallback: gnome-screenshot (older GNOME versions)
-            try:
-                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-                    path = tmp.name
-                subprocess.run(["gnome-screenshot", "-f", path], check=True, capture_output=True, timeout=10)
-                if os.path.getsize(path) > 1000:
-                    _debug_save(path)
-                    return path
-            except Exception:
-                pass
-
-        # Method 2: KDE/Plasma — spectacle reads compositor
-        if de in ("kde", "plasma"):
-            try:
-                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-                    path = tmp.name
-                subprocess.run(["spectacle", "-b", "-o", path], check=True, capture_output=True, timeout=10)
-                if os.path.getsize(path) > 1000:
-                    _debug_save(path)
-                    return path
-            except Exception:
-                pass
-
-        # Method 3: XFCE
-        if de == "xfce":
-            try:
-                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-                    path = tmp.name
-                subprocess.run(["xfce4-screenshooter", "-f", path], check=True, capture_output=True, timeout=10)
-                if os.path.getsize(path) > 1000:
-                    _debug_save(path)
-                    return path
-            except Exception:
-                pass
-
-        # Method 4: PIL ImageGrab with all_screens (works on most setups)
-        try:
-            from PIL import ImageGrab
-            img = ImageGrab.grab(all_screens=True)
-            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-                img.save(tmp, "PNG")
-            _debug_save(tmp.name)
-            return tmp.name
-        except Exception:
-            pass
-
-        # Method 5: ffmpeg x11grab (reads raw X11, may miss compositor)
-        try:
-            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-                path = tmp.name
-            subprocess.run(
-                ["ffmpeg", "-f", "x11grab", "-video_size", "1920x1080",
-                 "-i", display, "-frames:v", "1", "-y", path],
-                check=True, capture_output=True, timeout=5,
-            )
-            if os.path.getsize(path) > 1000:
-                _debug_save(path)
-                return path
-        except Exception:
-            pass
-
-        return None
-
-    def _capture_windows(self, _debug_save) -> str | None:
-        """Windows screenshot — PIL ImageGrab works natively."""
-        import tempfile
-        try:
-            from PIL import ImageGrab
-            img = ImageGrab.grab()
-            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-                img.save(tmp, "PNG")
-            _debug_save(tmp.name)
-            return tmp.name
-        except Exception:
-            pass
-        return None
-
-    def _save_debug_screenshot(self, path: str) -> None:
-        """Save a copy of the screenshot to the debug folder."""
-        import os
-        try:
-            import shutil
-            screenshots_dir = os.path.join(os.getcwd(), "screenshots")
-            os.makedirs(screenshots_dir, exist_ok=True)
-            ts = int(time.time() * 1000)
-            debug_path = f"{screenshots_dir}/screen_{ts}.png"
-            shutil.copy2(path, debug_path)
-            logging.debug(f"Screenshot saved to {debug_path}")
-        except Exception:
-            pass
+            # ---- Screen awareness (async, every N turns) ----
 
     def _query_vision(self, image_path: str | Path, prompt: str) -> dict | None:
         """Send an image + prompt to the vision model and return parsed JSON."""
@@ -957,30 +814,7 @@ class AIController:
 
         logging.info(f"Pre-analysis complete: {len(self.pre_analysis_cache)} moods analyzed")
 
-    # ---- Screen awareness (async, every N turns) ----
-
-    def _run_screen_analysis(self) -> None:
-        """Take a screenshot and analyze the desktop state."""
-        screen_path = self._capture_screen()
-        if not screen_path:
-            return
-
-        result = self._query_vision(screen_path, VISION_SCREEN_PROMPT)
-        if result:
-            with self.vision_lock:
-                self.last_screen_description = {
-                    "popup_count": result.get("popup_count", 0),
-                    "description": result.get("description", ""),
-                    "busy_level": result.get("busy_level", "unknown"),
-                    "notes": result.get("notes", ""),
-                }
-            logging.info(f"Screen awareness: {result.get('busy_level', 'unknown')} — {result.get('notes', '')[:60]}")
-
-        # Clean up temp file
-        try:
-            Path(screen_path).unlink()
-        except OSError:
-            pass
+    # ---- Screen awareness removed ----
 
     # ---- State & AI call ----
 
@@ -1235,7 +1069,8 @@ class AIController:
                         logging.info(f"AI speaks: {text}")
 
                 case "screenshot":
-                    self._run_screen_analysis()
+                    # Screenshot removed — just analyze state and speak
+                    pass
 
                 case "corrupt":
                     new_level = min(self.state.corruption_level + 1, MAX_CORRUPTION_LEVEL)
@@ -1330,12 +1165,7 @@ class AIController:
 
         # Trigger vision analysis
         self._vision_turns_since_last += 1
-        screen_freq = self.settings.ai_screen_frequency or 10
-
-        # Screen screenshots always run (for TTS commentary)
-        if self.settings.ai_vision_enabled and self.settings.ai_screen_awareness and self._vision_turns_since_last >= screen_freq:
-            self._vision_turns_since_last = 0
-            Thread(target=self._run_screen_analysis, daemon=True).start()
+    # ---- Screen awareness config removed ----
 
         # Check if another AI turn is already running
         if not self._ai_turn_lock.acquire(blocking=False):

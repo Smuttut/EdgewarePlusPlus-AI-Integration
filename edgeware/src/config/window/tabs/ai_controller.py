@@ -149,25 +149,6 @@ class AIControllerTab(ScrollFrame):
         Label(samples_frame, text="(analyze N sample images per mood at startup, default: 2)").pack(side="left", padx=2)
         set_enabled_when(samples_entry, enabled=(vars.ai_vision_pre_analysis, True))
 
-        # Screen Awareness section
-        screen_section = ConfigSection(self.viewPort, "Screen Awareness", "The AI takes periodic screenshots of your desktop to see what's happening. Can detect if you're ignoring popups and reactively crank up intensity as a playful tease.")
-        screen_section.pack()
-
-        # Screen awareness toggle
-        screen_row = ConfigRow(screen_section)
-        screen_row.pack()
-        screen_toggle = ConfigToggle(screen_row, "Enable Screen Awareness", variable=vars.ai_screen_awareness)
-        screen_toggle.grid(0, 0)
-
-        # Screen frequency
-        screen_freq_frame = Frame(screen_section)
-        screen_freq_frame.pack(fill="x", pady=2)
-        Label(screen_freq_frame, text="Screen check frequency (turns):").pack(side="left", padx=2)
-        screen_freq_entry = Entry(screen_freq_frame, textvariable=vars.ai_screen_frequency, width=8)
-        screen_freq_entry.pack(side="left", padx=2)
-        Label(screen_freq_frame, text="(take screenshot every N turns, default: 10)").pack(side="left", padx=2)
-        set_enabled_when(screen_freq_entry, enabled=(vars.ai_screen_awareness, True))
-
         # TTS section
         tts_section = ConfigSection(self.viewPort, "Text-to-Speech", "The AI can speak commentary via TTS. Uses Microsoft Edge TTS voices — free, no API key needed. Occasional voice lines when moods change, corruption shifts, or something notable happens. Forced TTS speaks every 8 turns as backup (immersive lines, no mood names).")
         tts_section.pack()

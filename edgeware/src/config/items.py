@@ -228,9 +228,8 @@ CONFIG_ITEMS = {
     "ai_vision_frequency": Item("aiVisionFrequency", NONNEGATIVE, IntVar, int),
     "ai_vision_pre_analysis": Item("aiVisionPreAnalysis", BOOLEAN, BooleanVar, bool),
     "ai_vision_samples": Item("aiVisionSamples", NONNEGATIVE, IntVar, int),
-    "ai_screen_awareness": Item("aiScreenAwareness", BOOLEAN, BooleanVar, bool),
-    "ai_screen_frequency": Item("aiScreenFrequency", NONNEGATIVE, IntVar, int),
     "ai_tts_enabled": Item("aiTtsEnabled", BOOLEAN, BooleanVar, bool),
+    "ai_corruption_bar": Item("aiCorruptionBar", BOOLEAN, BooleanVar, bool),
 }
 # fmt: on
 
