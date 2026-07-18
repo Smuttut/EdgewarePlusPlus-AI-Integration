@@ -216,9 +216,9 @@ class BehaviorStats:
         return self.popups_left_open >= 5
 
 
-VISION_SCREEN_PROMPT = """Describe this desktop screenshot. Count visible popups, note any open webpages or apps, and describe the overall state. Is the screen busy or mostly empty?
+VISION_SCREEN_PROMPT = """Describe this desktop screenshot. Count visible popups (look for rectangular windows, images, or video overlays), note any open webpages or apps, and describe the overall state. The desktop background is dark — do NOT confuse a dark background with an empty screen. If you see popups, count them. If the screen looks mostly dark with no windows, say the screen is quiet (not empty).
 
-Return ONLY a JSON object like: {"popup_count": N, "description": "...", "busy_level": "empty/medium/full", "notes": "..."}"""
+Return ONLY a JSON object like: {"popup_count": N, "description": "...", "busy_level": "quiet/medium/full", "notes": "..."}"""
 
 VISION_PRE_ANALYSIS_PROMPT = """Analyze this image and estimate its intensity level (1-12, where 1=lazy/relaxed, 12=intense/heavy). Consider: pose, expression, clothing, atmosphere.
 
@@ -700,11 +700,20 @@ class AIController:
 
     # ---- Vision helpers ----
 
-    def _encode_image(self, image_path: str | Path) -> str | None:
-        """Encode an image file as base64 string."""
+    def _encode_image(self, image_path: str | Path, max_size: int = 1080) -> str | None:
+        """Encode an image file as base64 string, resizing if too large."""
         try:
-            with open(image_path, "rb") as f:
-                return base64.b64encode(f.read()).decode("utf-8")
+            from PIL import Image
+            img = Image.open(image_path)
+            # Resize if larger than max_size on either axis
+            if max(img.size) > max_size:
+                ratio = max_size / max(img.size)
+                new_size = (int(img.size[0] * ratio), int(img.size[1] * ratio))
+                img = img.resize(new_size, Image.LANCZOS)
+            import io
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=80)
+            return base64.b64encode(buf.getvalue()).decode("utf-8")
         except (OSError, IOError) as e:
             logging.warning(f"Failed to encode image {image_path}: {e}")
             return None
@@ -721,8 +730,9 @@ class AIController:
             import subprocess
             with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
                 path = tmp.name
+            # Grab full screen — 3840x1971 is typical but we let ffmpeg auto-detect
             subprocess.run(
-                ["ffmpeg", "-f", "x11grab", "-video_size", "1920x1080",
+                ["ffmpeg", "-f", "x11grab", "-video_size", "3840x1971",
                  "-i", display, "-frames:v", "1", "-y", path],
                 check=True, capture_output=True, timeout=5,
             )
