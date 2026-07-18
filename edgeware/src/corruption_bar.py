@@ -29,9 +29,9 @@ from tkinter import Frame, Label, Toplevel, Canvas, TclError
 from config.settings import Settings
 from state import State
 
-# XP thresholds per level (matches ai_controller)
+# XP thresholds per level (matches ai_controller — rebalanced: faster early, slower late)
 XP_THRESHOLDS = {
-    1: 25, 2: 35, 3: 45, 4: 55, 5: 65, 6: 75, 7: 85, 8: 95, 9: 105, 10: 110, 11: 120,
+    1: 15, 2: 28, 3: 42, 4: 58, 5: 78, 6: 100, 7: 125, 8: 155, 9: 190, 10: 230, 11: 280,
 }
 
 MAX_CORRUPTION_LEVEL = 12
