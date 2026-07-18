@@ -736,6 +736,16 @@ class AIController:
                  "-i", display, "-frames:v", "1", "-y", path],
                 check=True, capture_output=True, timeout=5,
             )
+            # Save a copy to screenshots folder for debugging
+            try:
+                import shutil
+                os.makedirs("/home/admin/workspace/EdgewarePlusPlus-test/screenshots", exist_ok=True)
+                ts = int(time.time() * 1000)
+                debug_path = f"/home/admin/workspace/EdgewarePlusPlus-test/screenshots/screen_{ts}.png"
+                shutil.copy2(path, debug_path)
+                logging.debug(f"Screenshot saved to {debug_path}")
+            except Exception:
+                pass
             return path
         except Exception:
             pass

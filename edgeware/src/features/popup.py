@@ -52,6 +52,10 @@ class Popup(Toplevel):
         self.state = state
         self.on_close = on_close
 
+        # Track spawn for AI behavior stats
+        if state.ai_controller:
+            state.ai_controller.record_popup_spawn()
+
         self.theme = settings.theme
         self.denial = roll(self.settings.denial_chance)
 
@@ -252,7 +256,7 @@ class Popup(Toplevel):
                 while self.opacity > 0:
                     self.opacity -= 0.01
                     self.attributes("-alpha", self.opacity)
-                    time.sleep(0.015)
+                    time.sleep(0.035)
                 self.close()
             except TclError:
                 pass  # Exception thrown when manually closed during fade out
@@ -294,6 +298,9 @@ class Popup(Toplevel):
         self.state.popup_number -= 1
         self.state.popups.remove(self)
         self.try_web_open()
+        # Track close behavior for AI
+        if self.state.ai_controller:
+            self.state.ai_controller.record_popup_close()
         self.destroy()
         if self.on_close:
             self.on_close()
