@@ -711,16 +711,56 @@ class AIController:
 
     def _capture_screen(self) -> str | None:
         """Take a screenshot of the desktop and return a temp file path."""
+        import os
+        import tempfile
+
+        display = os.environ.get("DISPLAY", ":0")
+
+        # Method 1: ffmpeg (most reliable on Linux with compositors)
+        try:
+            import subprocess
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+                path = tmp.name
+            subprocess.run(
+                ["ffmpeg", "-f", "x11grab", "-video_size", "1920x1080",
+                 "-i", display, "-frames:v", "1", "-y", path],
+                check=True, capture_output=True, timeout=5,
+            )
+            return path
+        except Exception:
+            pass
+
+        # Method 2: PIL ImageGrab (works if display is reachable)
         try:
             from PIL import ImageGrab
             img = ImageGrab.grab()
-            import tempfile
             with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
                 img.save(tmp, "PNG")
-                return tmp.name
-        except Exception as e:
-            logging.warning(f"Failed to capture screen: {e}")
-            return None
+            return tmp.name
+        except Exception:
+            pass
+
+        # Method 3: scrot CLI
+        try:
+            import subprocess
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+                path = tmp.name
+            subprocess.run(["scrot", "--overwrite", path], check=True, capture_output=True, timeout=5)
+            return path
+        except Exception:
+            pass
+
+        # Method 4: import (ImageMagick) CLI
+        try:
+            import subprocess
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+                path = tmp.name
+            subprocess.run(["import", "-window", "root", path], check=True, capture_output=True, timeout=5)
+            return path
+        except Exception:
+            pass
+
+        return None
 
     def _query_vision(self, image_path: str | Path, prompt: str) -> dict | None:
         """Send an image + prompt to the vision model and return parsed JSON."""
