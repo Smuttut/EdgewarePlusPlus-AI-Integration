@@ -1258,6 +1258,13 @@ class AIController:
                             "Every time you close one, another one runs at you~",
                         ]
                         self._enqueue_tts(random.choice(moving_lines))
+
+            # Forced View: auto-trigger based on frequency setting
+            self._forced_view_turns_since_last += 1
+            if self.settings.ai_forced_view_enabled and self._forced_view_turns_since_last >= self.settings.ai_forced_view_frequency:
+                self._forced_view_turns_since_last = 0
+                self._run_forced_view(root)
+                logging.info(f"AI forced view auto-triggered (every {self.settings.ai_forced_view_frequency} turns)")
             else:
                 # Reset moving speech flag when not spam-closing
                 self._moving_speaking = False
