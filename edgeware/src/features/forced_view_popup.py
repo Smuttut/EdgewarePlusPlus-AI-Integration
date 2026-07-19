@@ -18,14 +18,14 @@
 import random
 import time
 from pathlib import Path
-from tkinter import Label, TclError, Toplevel
+from tkinter import Frame, Label, TclError, Toplevel
 
 import utils
 from config.settings import Settings
 from os_utils import set_borderless
 from pack import Pack
 from state import State
-from PIL import Image
+from PIL import Image, ImageTk
 
 
 class ForcedViewPopup:
@@ -39,10 +39,6 @@ class ForcedViewPopup:
         self.state = state
         self.media = image_path
 
-        # Open image to get dimensions
-        img = Image.open(str(image_path))
-        source_width, source_height = img.size
-
         # Pick a random monitor
         self.monitor = utils.random_monitor(self.settings)
 
@@ -51,11 +47,9 @@ class ForcedViewPopup:
         max_pct = getattr(settings, "ai_forced_view_max_size", 70) / 100
         size_pct = random.uniform(min_pct, max_pct)
 
-        # Calculate dimensions
-        source_size = max(source_width, source_height) / min(self.monitor.width, self.monitor.height)
-        scale = size_pct / source_size
-        self.width = int(source_width * scale)
-        self.height = int(source_height * scale)
+        # Popup takes size_pct% of screen dimensions
+        self.width = int(self.monitor.width * size_pct)
+        self.height = int(self.monitor.height * size_pct)
 
         # Center on screen
         self.x = self.monitor.x + (self.monitor.width - self.width) // 2
@@ -67,23 +61,27 @@ class ForcedViewPopup:
         self.window.attributes("-alpha", settings.opacity)
         set_borderless(self.window)
 
-        # Load and display image
-        from PIL import ImageTk
+        # Open and resize image to fill popup
         img = Image.open(str(image_path))
         img = img.resize((self.width, self.height), Image.LANCZOS)
         photo = ImageTk.PhotoImage(img)
 
+        # Image label — fills entire window
         label = Label(self.window, image=photo, bg="black")
         label.image = photo  # Keep reference
         label.pack(fill="both", expand=True)
 
-        # Show comment as text at bottom
+        # Comment overlay — semi-transparent black bar at bottom
+        comment_frame = Frame(self.window, bg="black")
+        comment_frame.place(relx=0.0, rely=1.0, anchor="s", relwidth=1.0, height=40)
+
+        # Make comment frame semi-transparent by lowering its alpha
         comment_label = Label(
-            self.window, text=comment, wraplength=self.width - 20,
-            fg=settings.theme.fg, bg="black",
-            font=(settings.theme.font, max(10, settings.theme.font_size - 2)),
+            comment_frame, text=comment, wraplength=self.width - 20,
+            fg="#ffffff", bg="black",
+            font=("Arial", max(12, int(self.width / 40))),
         )
-        comment_label.place(relx=0.5, rely=0.95, anchor="s")
+        comment_label.pack(expand=True)
 
         self.window.geometry(f"{self.width}x{self.height}+{self.x}+{self.y}")
 
