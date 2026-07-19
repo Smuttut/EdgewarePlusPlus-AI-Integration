@@ -227,7 +227,7 @@ CONFIG_ITEMS = {
     "ai_vision_enabled": Item("aiVisionEnabled", BOOLEAN, BooleanVar, bool),
     "ai_vision_frequency": Item("aiVisionFrequency", NONNEGATIVE, IntVar, int),
     "ai_vision_pre_analysis": Item("aiVisionPreAnalysis", BOOLEAN, BooleanVar, bool),
-    "ai_vision_samples": Item("aiVisionSamples", POSITIVE, IntVar, int),
+    "ai_vision_samples": Item("aiVisionSamples", NONNEGATIVE, IntVar, int),
     # AI Forced View
     "ai_forced_view_enabled": Item("aiForcedViewEnabled", BOOLEAN, BooleanVar, bool),
     "ai_forced_view_frequency": Item("aiForcedViewFrequency", NONNEGATIVE, IntVar, int),
