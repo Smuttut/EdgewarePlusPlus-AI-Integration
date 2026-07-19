@@ -18,7 +18,7 @@
 import random
 import time
 from pathlib import Path
-from tkinter import Label, TclError, Tk
+from tkinter import Label, TclError, Toplevel
 
 import utils
 from config.settings import Settings
@@ -32,7 +32,7 @@ class ForcedViewPopup:
     """Oversized popup that forces the user to admire an image for a set duration.
     No close button, no click-to-close — it just disappears on its own."""
 
-    def __init__(self, root: Tk, settings: Settings, pack: Pack, state: State, image_path: Path, comment: str) -> None:
+    def __init__(self, root, settings: Settings, pack: Pack, state: State, image_path: Path, comment: str) -> None:
         self.root = root
         self.settings = settings
         self.pack = pack
@@ -62,7 +62,7 @@ class ForcedViewPopup:
         self.y = self.monitor.y + (self.monitor.height - self.height) // 2
 
         # Create window
-        self.window = Tk.Toplevel(root, bg="black")
+        self.window = Toplevel(root, bg="black")
         self.window.attributes("-topmost", True)
         self.window.attributes("-alpha", settings.opacity)
         set_borderless(self.window)
@@ -98,13 +98,12 @@ class ForcedViewPopup:
     def _fade_and_close(self) -> None:
         """Fade out and destroy the popup."""
         try:
-            while True:
+            # Fade out by pulsing alpha down
+            for _ in range(15):
                 self.window.attributes("-alpha", 0.95)
                 time.sleep(0.03)
                 self.window.attributes("-alpha", 1.0)
                 time.sleep(0.03)
-            # Fallback: just close
-            self.window.destroy()
         except TclError:
             pass
 
