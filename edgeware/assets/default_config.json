@@ -117,7 +117,7 @@
   "aiVisionSamples": 2,
   "aiForcedViewEnabled": 1,
   "aiForcedViewFrequency": 10,
-  "aiForcedViewDuration": 20,
+  "aiForcedViewDuration": 30,
   "aiForcedViewMinSize": 40,
   "aiForcedViewMaxSize": 70,
   "aiScreenAwareness": 1,

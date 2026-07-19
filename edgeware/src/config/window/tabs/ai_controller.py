@@ -171,7 +171,7 @@ class AIControllerTab(ScrollFrame):
         Label(fv_dur_frame, text="Duration (seconds popup stays):").pack(side="left", padx=2)
         fv_dur_entry = Entry(fv_dur_frame, textvariable=vars.ai_forced_view_duration, width=8)
         fv_dur_entry.pack(side="left", padx=2)
-        Label(fv_dur_frame, text="(default: 20)").pack(side="left", padx=2)
+        Label(fv_dur_frame, text="(default: 30)").pack(side="left", padx=2)
         set_enabled_when(fv_dur_entry, enabled=(vars.ai_forced_view_enabled, True))
 
         fv_min_frame = Frame(fv_section)
@@ -273,8 +273,8 @@ class AIControllerTab(ScrollFrame):
 
         # Available actions reference
         actions_ref = ConfigSection(self.viewPort, "Available AI Actions",
-            "set_config (adjust dials), set_mood, enable_mood, disable_mood, set_delay, speak (TTS), screenshot, corrupt, de_corrupt, close_popups, wait.\n"
-            "Burst: start_denial_burst, start_hypno_burst, start_buttonless_burst.\n"
-            "Content: spawn_prompt (1-3%), set_caption (10 turns).\n"
+            "set_config (adjust dials), set_mood, enable_mood, disable_mood, set_delay, speak (TTS), forced_view, corrupt, de_corrupt, close_popups, wait.\\n"
+            "Burst: start_denial_burst, start_hypno_burst, start_buttonless_burst.\\n"
+            "Content: spawn_prompt (1-3%), set_caption (10 turns).\\n"
             "Config keys: popupMod, vidMod, audioMod, promptMod (1-3%), capPopChance, denialChance, hypnoChance, notificationChance, videoVolume, audioVolume, buttonless, timeoutPopups, panicDisabled.")
         actions_ref.pack()
