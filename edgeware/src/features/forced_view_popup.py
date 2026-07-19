@@ -47,9 +47,20 @@ class ForcedViewPopup:
         max_pct = getattr(settings, "ai_forced_view_max_size", 70) / 100
         size_pct = random.uniform(min_pct, max_pct)
 
-        # Popup takes size_pct% of screen dimensions
-        self.width = int(self.monitor.width * size_pct)
-        self.height = int(self.monitor.height * size_pct)
+        # Target bounds as percentage of screen
+        target_w = self.monitor.width * size_pct
+        target_h = self.monitor.height * size_pct
+
+        # Open image to get source dimensions
+        img = Image.open(str(image_path))
+        source_width, source_height = img.size
+
+        # Scale proportionally to fit within target bounds (contain)
+        scale_w = target_w / source_width
+        scale_h = target_h / source_height
+        scale = min(scale_w, scale_h)
+        self.width = int(source_width * scale)
+        self.height = int(source_height * scale)
 
         # Center on screen
         self.x = self.monitor.x + (self.monitor.width - self.width) // 2
@@ -61,8 +72,7 @@ class ForcedViewPopup:
         self.window.attributes("-alpha", settings.opacity)
         set_borderless(self.window)
 
-        # Open and resize image to fill popup
-        img = Image.open(str(image_path))
+        # Resize image to fit popup while preserving aspect ratio
         img = img.resize((self.width, self.height), Image.LANCZOS)
         photo = ImageTk.PhotoImage(img)
 
