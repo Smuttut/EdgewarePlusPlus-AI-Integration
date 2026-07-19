@@ -224,6 +224,10 @@ VISION_PRE_ANALYSIS_PROMPT = """Analyze this image and estimate its intensity le
 
 Return ONLY a JSON object like: {"intensity": N, "description": "...", "tags": ["tag1", "tag2"]}"""
 
+VISION_FORCED_VIEW_PROMPT = """You are running a jerk-off session for the user. Analyze this image and describe what's sexy, straining, or visually striking about it. Be teasing, lewd, and immersive — like you're making the user admire it.
+
+Return ONLY a JSON object like: {"comment": "Look at those blue breasts~ I bet you're leaking just staring at them~", "focus": "blue breasts, teasing"}"""
+
 
 DEFAULT_SYSTEM_PROMPT = """You are an AI controller for Edgeware++, a popup goon program.
 Your job is to control the experience by adjusting dials and triggering actions.
@@ -248,6 +252,7 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 - {"action": "start_buttonless_burst", "params": {"duration_turns": 25}} - Disable close buttons AND popup clicking for ~90 seconds, then close all popups with TTS tease. Use when user is spam-closing.
 - {"action": "spawn_prompt", "params": {"text": "Your degrading prompt here~"}} - Spawn a custom prompt popup. Use rarely (every 6-8 turns). Keep it short.
 - {"action": "set_caption", "params": {"text": "Your custom caption~"}} - Write a custom caption based on existing captions + user behavior. Lasts 10 turns.
+- {"action": "forced_view", "params": {}} - Pick a random image from the active mood, analyze it with vision, spawn an oversized popup (40-70% screen) with no close button, and speak a teasing TTS line about it. The popup auto-destroys after a set duration. Use this to force the user to admire a specific image.
 - {"action": "wait", "params": {}} - Do nothing this turn
 
 ## Config keys you can adjust:
@@ -408,6 +413,9 @@ class AIController:
 
         # Moving popup tracking — did we already speak about moving?
         self._moving_speaking = False
+
+        # Forced view tracking
+        self._forced_view_turns_since_last = 0
 
         # Set default delay based on starting corruption level
         start_level = max(1, min(self.state.corruption_level, MAX_CORRUPTION_LEVEL))
@@ -1158,6 +1166,54 @@ class AIController:
 
                 case "wait":
                     pass
+
+                case "forced_view":
+                    self._run_forced_view(root)
+
+    # ---- Forced View: AI picks image, analyzes it, spawns oversized popup + TTS ----
+
+    def _run_forced_view(self, root: Any) -> None:
+        """Pick a random image from active mood, analyze it, spawn oversized popup + TTS tease."""
+        if not self.settings.ai_forced_view_enabled:
+            return
+
+        # Pick a random image from active mood
+        active_moods = list(self.pack.active_moods)
+        if not active_moods:
+            return
+
+        # Filter images matching active moods
+        candidate_images = []
+        for mood in active_moods:
+            for img_name in self.available_images:
+                if mood.lower() in img_name.lower():
+                    candidate_images.append(img_name)
+
+        if not candidate_images:
+            return
+
+        img_name = random.choice(candidate_images)
+        img_path = self.pack.paths.image / img_name
+        if not img_path.exists():
+            return
+
+        # Vision analysis for teasing comment
+        result = self._query_vision(str(img_path), VISION_FORCED_VIEW_PROMPT)
+        comment = "Look at this~ Isn't it beautiful~"
+        if result and result.get("comment"):
+            comment = result["comment"]
+
+        # Spawn forced view popup
+        try:
+            from features.forced_view_popup import ForcedViewPopup
+            ForcedViewPopup(root, self.settings, self.pack, self.state, img_path, comment)
+            logging.info(f"AI forced view: {img_name}, comment: {comment[:50]}")
+        except Exception as e:
+            logging.warning(f"Failed to spawn forced view popup: {e}")
+
+        # Speak the tease
+        if self.settings.ai_tts_enabled:
+            self._enqueue_tts(comment)
 
     def run_turn(self, root) -> None:
         """Run one AI turn: query the API and execute actions (background thread)."""

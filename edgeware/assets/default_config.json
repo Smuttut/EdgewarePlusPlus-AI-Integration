@@ -115,7 +115,13 @@
   "aiVisionFrequency": 5,
   "aiVisionPreAnalysis": 1,
   "aiVisionSamples": 2,
+  "aiForcedViewEnabled": 1,
+  "aiForcedViewFrequency": 10,
+  "aiForcedViewDuration": 20,
+  "aiForcedViewMinSize": 40,
+  "aiForcedViewMaxSize": 70,
   "aiScreenAwareness": 1,
   "aiScreenFrequency": 10,
-  "aiTtsEnabled": 1
+  "aiTtsEnabled": 1,
+  "aiCorruptionBar": 1
 }

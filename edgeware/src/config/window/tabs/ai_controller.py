@@ -149,6 +149,47 @@ class AIControllerTab(ScrollFrame):
         Label(samples_frame, text="(analyze N sample images per mood at startup, default: 2)").pack(side="left", padx=2)
         set_enabled_when(samples_entry, enabled=(vars.ai_vision_pre_analysis, True))
 
+        # Forced View section
+        fv_section = ConfigSection(self.viewPort, "Forced View", "The AI picks a random image from the active mood, analyzes it with vision, and spawns an oversized popup (40-70% screen) with no close button. It speaks a teasing TTS line about the image. The popup auto-destroys after a set duration. Forces the user to admire a specific image~")
+        fv_section.pack()
+
+        fv_row = ConfigRow(fv_section)
+        fv_row.pack()
+        fv_toggle = ConfigToggle(fv_row, "Enable Forced View", variable=vars.ai_forced_view_enabled)
+        fv_toggle.grid(0, 0)
+
+        fv_freq_frame = Frame(fv_section)
+        fv_freq_frame.pack(fill="x", pady=2)
+        Label(fv_freq_frame, text="Frequency (turns between forced views):").pack(side="left", padx=2)
+        fv_freq_entry = Entry(fv_freq_frame, textvariable=vars.ai_forced_view_frequency, width=8)
+        fv_freq_entry.pack(side="left", padx=2)
+        Label(fv_freq_frame, text="(default: 10)").pack(side="left", padx=2)
+        set_enabled_when(fv_freq_entry, enabled=(vars.ai_forced_view_enabled, True))
+
+        fv_dur_frame = Frame(fv_section)
+        fv_dur_frame.pack(fill="x", pady=2)
+        Label(fv_dur_frame, text="Duration (seconds popup stays):").pack(side="left", padx=2)
+        fv_dur_entry = Entry(fv_dur_frame, textvariable=vars.ai_forced_view_duration, width=8)
+        fv_dur_entry.pack(side="left", padx=2)
+        Label(fv_dur_frame, text="(default: 20)").pack(side="left", padx=2)
+        set_enabled_when(fv_dur_entry, enabled=(vars.ai_forced_view_enabled, True))
+
+        fv_min_frame = Frame(fv_section)
+        fv_min_frame.pack(fill="x", pady=2)
+        Label(fv_min_frame, text="Min size (% of screen):").pack(side="left", padx=2)
+        fv_min_entry = Entry(fv_min_frame, textvariable=vars.ai_forced_view_min_size, width=8)
+        fv_min_entry.pack(side="left", padx=2)
+        Label(fv_min_frame, text="(default: 40)").pack(side="left", padx=2)
+        set_enabled_when(fv_min_entry, enabled=(vars.ai_forced_view_enabled, True))
+
+        fv_max_frame = Frame(fv_section)
+        fv_max_frame.pack(fill="x", pady=2)
+        Label(fv_max_frame, text="Max size (% of screen):").pack(side="left", padx=2)
+        fv_max_entry = Entry(fv_max_frame, textvariable=vars.ai_forced_view_max_size, width=8)
+        fv_max_entry.pack(side="left", padx=2)
+        Label(fv_max_frame, text="(default: 70)").pack(side="left", padx=2)
+        set_enabled_when(fv_max_entry, enabled=(vars.ai_forced_view_enabled, True))
+
         # TTS section
         tts_section = ConfigSection(self.viewPort, "Text-to-Speech", "The AI can speak commentary via TTS. Uses Microsoft Edge TTS voices — free, no API key needed. Occasional voice lines when moods change, corruption shifts, or something notable happens. Forced TTS speaks every 8 turns as backup (immersive lines, no mood names).")
         tts_section.pack()
