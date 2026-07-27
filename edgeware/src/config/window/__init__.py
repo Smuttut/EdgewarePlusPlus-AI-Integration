@@ -45,6 +45,7 @@ from config.window.tabs.annoyance.popup_tweaks import PopupTweaksTab
 from config.window.tabs.annoyance.popup_types import PopupTypesTab
 from config.window.tabs.annoyance.wallpaper import WallpaperTab
 from config.window.tabs.ai_controller import AIControllerTab
+from config.window.tabs.ai_corruption import AICorruptionTab
 from config.window.tabs.corruption import CorruptionModeTab
 from config.window.tabs.general.default_file import DefaultFileTab
 from config.window.tabs.general.info import InfoTab
@@ -124,6 +125,7 @@ class ConfigWindow(Tk):
         notebook.add(CorruptionModeTab(vars, pack), text="Corruption")  # tab for corruption mode
 
         notebook.add(AIControllerTab(vars), text="AI Controller")  # tab for AI controller settings
+        notebook.add(AICorruptionTab(vars), text="AI Corruption")  # tab for AI corruption path settings
 
         notebook.add(TroubleshootingTab(vars, pack), text="Troubleshooting")  # tab for miscellaneous settings with niche use cases
 

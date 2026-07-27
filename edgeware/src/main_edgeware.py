@@ -115,6 +115,8 @@ if __name__ == "__main__":
         ai = AIController(settings, pack, state)
         state.ai_controller = ai  # Wire AI reference for behavior tracking
         state.corruption_xp = 0  # XP tracking
+        # Speak character's first message if TTS is enabled
+        ai.speak_first_message()
 
     # Corruption Bar (visual feedback)
     corruption_bar = None

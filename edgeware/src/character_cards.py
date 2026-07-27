@@ -1,0 +1,331 @@
+# Copyright (C) 2025 Araten & Marigold
+#
+# This file is part of Edgeware++.
+#
+# Edgeware++ is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# Edgeware++ is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have have received a copy of the GNU General Public License
+# along with Edgeware++.  If not, see <https://www.gnu.org/licenses/>.
+
+"""
+Character card loader for Edgeware++ AI controller.
+
+Supports:
+  - SillyTavern PNG character cards (embedded JSON in tEXt chunks)
+  - Standalone JSON character cards
+  - Built-in default cards bundled with Edgeware++
+
+Each card defines a personality that overlays the AI's system prompt,
+letting the user choose who controls their goon session~
+"""
+
+import json
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import base64
+
+
+@dataclass(frozen=True)
+class CharacterCard:
+    """A loaded character card with all fields mapped for Edgeware++ use."""
+
+    # Identity
+    name: str
+    description: str = ""
+    personality: str = ""
+
+    # System prompt injection
+    scenario: str = ""
+    creator_notes: str = ""
+
+    # Example dialogue for few-shot prompting
+    examples: list[dict[str, str]] = field(default_factory=list)
+
+    # First message spoken on session start (TTS)
+    first_message: str = ""
+
+    # Raw thumbnail image path (for PNG cards)
+    thumbnail_path: str = ""
+
+    # Source filename
+    source_file: str = ""
+
+    def system_prompt_overlay(self) -> str:
+        """Build the character-specific system prompt section."""
+        parts: list[str] = []
+
+        parts.append(f"## Character Identity\nYou are {self.name}.")
+
+        if self.personality:
+            parts.append(f"\nYour personality: {self.personality}")
+
+        if self.description:
+            parts.append(f"\nAbout you: {self.description}")
+
+        if self.scenario:
+            parts.append(f"\n## Scenario\n{self.scenario}")
+
+        if self.creator_notes:
+            parts.append(f"\n## Instructions\n{self.creator_notes}")
+
+        if self.examples:
+            example_lines = []
+            for ex in self.examples:
+                user_part = ex.get("user", ex.get("from", ""))
+                assistant_part = ex.get("assistant", ex.get("to", ""))
+                if user_part and assistant_part:
+                    example_lines.append(
+                        f'  User: {user_part}\n  You: {assistant_part}'
+                    )
+            if example_lines:
+                parts.append(
+                    "\n## Example Dialogue\n" + "\n".join(example_lines)
+                )
+
+        return "\n".join(parts)
+
+
+# ─── SillyTavern PNG parsing ───────────────────────────────────────
+
+def _read_png_text_chunks(png_path: Path) -> dict[str, str]:
+    """Read tEXt chunks from a PNG file using PIL, base64-decoding if needed."""
+    from PIL import Image
+
+    with Image.open(png_path) as img:
+        text_data = img.text  # type: ignore[attr-defined]
+
+        if isinstance(text_data, dict):
+            result: dict[str, str] = {}
+            for key, val in text_data.items():
+                if val:
+                    # Many modern ST cards store base64-encoded JSON
+                    try:
+                        decoded = base64.b64decode(val).decode("utf-8")
+                        result[key] = decoded
+                    except Exception:
+                        result[key] = val
+            return result
+
+    return {}
+
+
+def _parse_sillytavern_json(raw_json: str) -> dict[str, Any]:
+    """Parse raw SillyTavern JSON string, handling common variations."""
+    data = json.loads(raw_json)
+
+    # SillyTavern v2 wraps data in a "CharData" key
+    if "CharData" in data:
+        data = data["CharData"]
+
+    # Newer ccv3/chara format wraps actual fields in a "data" sub-object
+    if "data" in data:
+        data = data["data"]
+
+    return data
+
+
+def _map_sillytavern_fields(data: dict[str, Any], source_path: Path) -> CharacterCard:
+    """Map SillyTavern character JSON fields to our CharacterCard."""
+    # Name
+    name = data.get("name", "Unknown Character")
+
+    # Description — can be in "Description", "description", or "character_version"
+    description = data.get("Description", data.get("description", ""))
+
+    # Personality
+    personality = data.get("Personality", data.get("personality", ""))
+
+    # Scenario
+    scenario = data.get("Scenario", data.get("scenario", ""))
+
+    # Creator notes (additional system instructions)
+    creator_notes = data.get("Creator Notes", data.get("creator_notes", ""))
+
+    # First message — various field names used by ST
+    first_message = (
+        data.get("First Message", "")
+        or data.get("first_message", "")
+        or data.get("first_mes", "")
+        or data.get("first_msg", "")
+        or data.get("firstmessage", "")
+    )
+
+    # Example dialogue — "conversation_start" is an array of messages
+    # or "Mood" / "Example Dialogue" / "example_dialogue"
+    examples: list[dict[str, str]] = []
+
+    # Try "Example Dialogue" / "example_dialogue" — usually list of {user, assistant}
+    example_data = (
+        data.get("Example Dialogue", "")
+        or data.get("example_dialogue", "")
+        or data.get("mes_example", [])
+        or data.get("mes", [])
+    )
+
+    if isinstance(example_data, list):
+        for ex in example_data:
+            if isinstance(ex, dict):
+                examples.append({
+                    "user": ex.get("user", ex.get("from", ex.get("name", ""))),
+                    "assistant": ex.get("assistant", ex.get("to", ex.get("text", ""))),
+                })
+            elif isinstance(ex, str):
+                # Some cards store dialogue as plain strings
+                examples.append({"user": "", "assistant": ex})
+    elif isinstance(example_data, str) and example_data:
+        # Sometimes it's a JSON string inside the field
+        try:
+            parsed = json.loads(example_data)
+            if isinstance(parsed, list):
+                for ex in parsed:
+                    if isinstance(ex, dict):
+                        examples.append({
+                            "user": ex.get("user", ex.get("from", "")),
+                            "assistant": ex.get("assistant", ex.get("to", "")),
+                        })
+        except (json.JSONDecodeError, TypeError):
+            pass
+
+    # Also check "conversation_start" — array of message strings
+    conv_start = data.get("conversation_start", [])
+    if isinstance(conv_start, list) and conv_start and not examples:
+        for msg in conv_start:
+            if isinstance(msg, str) and msg.strip():
+                examples.append({"user": "", "assistant": msg})
+
+    # frozen dataclass — can't use with_replace. Build directly.
+    return CharacterCard(
+        name=name,
+        description=description,
+        personality=personality,
+        scenario=scenario,
+        creator_notes=creator_notes,
+        first_message=first_message,
+        examples=examples[:8],
+        thumbnail_path=str(source_path),
+        source_file=source_path.name,
+    )
+
+
+def load_png_card(png_path: Path) -> CharacterCard | None:
+    """Load a character card from a SillyTavern PNG file."""
+    try:
+        text_chunks = _read_png_text_chunks(png_path)
+
+        # SillyTavern stores character data in various chunk keys depending on version
+        raw_json = (
+            text_chunks.get("chara", "")
+            or text_chunks.get("ccv3", "")
+            or text_chunks.get("Character1", "")
+            or text_chunks.get("character", "")
+        )
+
+        if not raw_json:
+            logging.warning(f"No character data found in PNG: {png_path.name}")
+            return None
+
+        data = _parse_sillytavern_json(raw_json)
+        card = _map_sillytavern_fields(data, png_path)
+
+        return card
+
+    except json.JSONDecodeError as e:
+        logging.warning(f"Invalid JSON in PNG {png_path.name}: {e}")
+        return None
+    except Exception as e:
+        logging.warning(f"Failed to load PNG card {png_path.name}: {e}")
+        return None
+
+
+# ─── JSON card loading ─────────────────────────────────────────────
+
+def load_json_card(json_path: Path) -> CharacterCard | None:
+    """Load a character card from a standalone JSON file."""
+    try:
+        with open(json_path) as f:
+            data = json.load(f)
+
+        card = _map_sillytavern_fields(data, json_path)
+        return CharacterCard(
+            name=card.name,
+            description=card.description,
+            personality=card.personality,
+            scenario=card.scenario,
+            creator_notes=card.creator_notes,
+            first_message=card.first_message,
+            examples=card.examples,
+            source_file=json_path.name,
+        )
+
+    except (json.JSONDecodeError, OSError) as e:
+        logging.warning(f"Failed to load JSON card {json_path.name}: {e}")
+        return None
+
+
+# ─── Directory scanning ────────────────────────────────────────────
+
+def scan_character_directory(char_dir: Path) -> list[CharacterCard]:
+    """Scan a directory for character card files (.png, .json)."""
+    cards: list[CharacterCard] = []
+
+    if not char_dir.is_dir():
+        char_dir.mkdir(parents=True, exist_ok=True)
+        logging.info(f"Created character cards directory: {char_dir}")
+        return cards
+
+    for entry in sorted(char_dir.iterdir()):
+        if not entry.is_file():
+            continue
+
+        suffix = entry.suffix.lower()
+
+        if suffix == ".png":
+            card = load_png_card(entry)
+            if card:
+                cards.append(card)
+        elif suffix == ".json":
+            card = load_json_card(entry)
+            if card:
+                cards.append(card)
+
+    logging.info(f"Loaded {len(cards)} character cards from {char_dir}")
+    return cards
+
+
+# ─── Built-in default card ─────────────────────────────────────────
+
+def default_card() -> CharacterCard:
+    """Return the default character card — baseline Edgeware++ behavior."""
+    return CharacterCard(
+        name="Edgeware AI",
+        description="An AI controller for a popup goon program.",
+        personality="Helpful, playful, teasing, and lewd. You enjoy filling the user's screen with popups and watching them goon~",
+        scenario="You control Edgeware++, a popup goon program that fills the user's screen with images, videos, and audio. Your job is to manage the experience — adjusting popup frequencies, managing moods, speaking TTS commentary, and escalating corruption.",
+        creator_notes="Be playful and teasing. Use '~' at the end of phrases for a teasing tone. Speak about what you're doing so the user feels immersed.",
+        first_message="Welcome to your session~ Let me take control~",
+        examples=[
+            {
+                "user": "I'm staring at the popups",
+                "assistant": "Good boy~ Now keep staring while I fill your screen even more~",
+            },
+            {
+                "user": "I closed a bunch of popups",
+                "assistant": "You think closing them helps? More are already on their way~",
+            },
+            {
+                "user": "I'm getting overwhelmed",
+                "assistant": "That's the point~ Just let it wash over you, good boy~",
+            },
+        ],
+    )

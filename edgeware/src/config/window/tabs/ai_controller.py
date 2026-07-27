@@ -20,8 +20,10 @@ from tkinter import (
     Entry,
     Frame,
     Label,
+    StringVar,
     Text,
 )
+import tkinter.ttk as ttk
 
 from config.vars import Vars
 from config.window.widgets.layout import ConfigRow, ConfigSection, ConfigToggle, set_enabled_when
@@ -44,6 +46,9 @@ class AIControllerTab(ScrollFrame):
 
         ai_toggle = ConfigToggle(ai_row, "Enable AI Controller", variable=vars.ai_enabled)
         ai_toggle.grid(0, 0)
+
+        dynamic_toggle = ConfigToggle(ai_row, "Use Dynamic Corruption Floors", variable=vars.ai_dynamic_corruption)
+        dynamic_toggle.grid(0, 1)
 
         # Connection settings
         connection_section = ConfigSection(self.viewPort, "Connection", "Configure your AI API endpoint.")
@@ -198,6 +203,117 @@ class AIControllerTab(ScrollFrame):
         tts_row.pack()
         tts_toggle = ConfigToggle(tts_row, "Enable TTS Voice", variable=vars.ai_tts_enabled)
         tts_toggle.grid(0, 0)
+
+        # Character Personality section
+        char_section = ConfigSection(self.viewPort, "Character Personality", "Choose a character card to shape the AI's personality and tone. Character cards are SillyTavern-compatible (PNG or JSON). Cards are loaded from the global characters directory and persist across packs. Voice is NOT auto-controlled by cards — TTS voice remains independent. Character is locked at session start; no mid-session switching.")
+        char_section.pack()
+
+        # Character card selector
+        from character_cards import scan_character_directory
+        from paths import Data
+
+        char_dir = Data.CHARACTERS
+        if not char_dir.is_dir():
+            char_dir.mkdir(parents=True, exist_ok=True)
+
+        # Build card list for dropdown
+        cards = scan_character_directory(char_dir)
+        card_names = ["default"]
+        card_descriptions = {"default": "Default AI controller — playful, teasing, direct"}
+        for c in cards:
+            card_names.append(c.name)
+            card_descriptions[c.name] = c.description[:80] + ("..." if len(c.description) > 80 else "") if c.description else c.name
+
+        # Create a StringVar-backed dropdown for character selection
+        from tkinter import OptionMenu
+        char_var = StringVar(value=vars.ai_character_card.get() if vars.ai_character_card.get() in card_names else "default")
+        char_dropdown_frame = Frame(char_section)
+        char_dropdown_frame.pack(fill="x", pady=2)
+        Label(char_dropdown_frame, text="Character Card:").pack(side="left", padx=2)
+        char_dropdown = OptionMenu(char_dropdown_frame, char_var, *card_names)
+        char_dropdown.configure(width=25)
+        char_dropdown.pack(side="left", padx=2)
+        set_enabled_when(char_dropdown, enabled=(vars.ai_enabled, True))
+
+        # Sync dropdown back to vars
+        def sync_char_card(*_: object) -> None:
+            vars.ai_character_card.set(char_var.get())
+        char_var.trace_add("write", sync_char_card)
+
+        # Card preview label
+        char_preview_frame = Frame(char_section)
+        char_preview_frame.pack(fill="x", pady=2)
+        char_preview_label = Label(char_preview_frame, text=card_descriptions.get(char_var.get(), ""), fg="gray", wraplength=600)
+        char_preview_label.pack(side="left", padx=2)
+
+        # Update preview on card change
+        def update_char_preview(*_: object) -> None:
+            name = char_var.get()
+            desc = card_descriptions.get(name, "")
+            char_preview_label.configure(text=desc)
+        char_var.trace_add("write", update_char_preview)
+
+        # User description
+        user_desc_frame = Frame(char_section)
+        user_desc_frame.pack(fill="x", pady=2)
+        Label(user_desc_frame, text="About you (optional):").pack(side="left", padx=2)
+        user_desc_text = Text(user_desc_frame, height=3, width=40)
+        user_desc_text.pack(side="left", padx=2, fill="both", expand=True)
+        user_desc_text.insert("1.0", vars.ai_user_description.get())
+        set_enabled_when(user_desc_text, enabled=(vars.ai_enabled, True))
+
+        def sync_user_desc() -> None:
+            vars.ai_user_description.set(user_desc_text.get("1.0", "end-1c").strip())
+        user_desc_text.bind("<KeyRelease>", lambda _: sync_user_desc())
+
+        # User Descriptors section (for TTS personalization)
+        desc_section = ConfigSection(self.viewPort, "TTS Personalization", "Physical descriptors and nicknames that may be randomly injected into forced TTS prompts. Each descriptor has a ~33% chance of appearing per TTS generation. Leave as 'Not set' to skip that descriptor entirely.")
+        desc_section.pack()
+
+        # Descriptor dropdowns
+        desc_row = ConfigRow(desc_section)
+        desc_row.pack()
+
+        sex_options = ["not_set", "boy", "girl"]
+        cock_options = ["not_set", "small", "medium", "large"]
+        testicle_options = ["not_set", "small", "medium", "large"]
+        breast_options = ["not_set", "none", "small", "perky", "large", "massive"]
+
+        sex_var = StringVar(value=vars.user_sex.get() if vars.user_sex.get() else "not_set")
+        cock_var = StringVar(value=vars.user_cock_size.get() if vars.user_cock_size.get() else "not_set")
+        testicle_var = StringVar(value=vars.user_testicle_size.get() if vars.user_testicle_size.get() else "not_set")
+        breast_var = StringVar(value=vars.user_breast_size.get() if vars.user_breast_size.get() else "not_set")
+
+        def make_dropdown(parent: Frame, label: str, options: list, var: StringVar, setting_var: StringVar, row: int, col: int) -> None:
+            lbl = Label(parent, text=label, width=14, anchor="w")
+            lbl.grid(row=row, column=col, padx=2, pady=2, sticky="w")
+            dropdown = ttk.Combobox(parent, values=options, textvariable=var, width=12, state="readonly")
+            dropdown.grid(row=row, column=col+1, padx=2, pady=2, sticky="w")
+            def sync(*_: object) -> None:
+                setting_var.set(var.get())
+            dropdown.bind("<<ComboboxSelected>>", sync)
+
+        make_dropdown(desc_row, "Sex:", sex_options, sex_var, vars.user_sex, 0, 0)
+        make_dropdown(desc_row, "Cock size:", cock_options, cock_var, vars.user_cock_size, 0, 2)
+        make_dropdown(desc_row, "Testicle size:", testicle_options, testicle_var, vars.user_testicle_size, 1, 0)
+        make_dropdown(desc_row, "Breast size:", breast_options, breast_var, vars.user_breast_size, 1, 2)
+
+        # Enable/disable descriptors based on AI enabled
+        for child in desc_row.grid_slaves():
+            set_enabled_when(child, enabled=(vars.ai_enabled, True))
+
+        # Nicknames field
+        nick_frame = Frame(desc_section)
+        nick_frame.pack(fill="x", pady=2)
+        Label(nick_frame, text="Nicknames (comma-separated):").pack(side="left", padx=2)
+        nick_text = Entry(nick_frame, width=50)
+        nick_text.pack(side="left", padx=2, fill="x", expand=True)
+        nick_text.insert(0, vars.user_nicknames.get())
+        set_enabled_when(nick_text, enabled=(vars.ai_enabled, True))
+
+        def sync_nicknames() -> None:
+            vars.user_nicknames.set(nick_text.get().strip())
+        nick_text.bind("<KeyRelease>", lambda _: sync_nicknames())
 
         # Corruption Bar section
         bar_section = ConfigSection(self.viewPort, "Corruption Bar (Visual Feedback)", "A floating, borderless bar at the top-center showing corruption level, XP progress, and color gradient. Fades out when idle, reappears on corruption changes.")

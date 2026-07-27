@@ -262,7 +262,9 @@ class Popup(Toplevel):
                 pass  # Exception thrown when manually closed during fade out
 
         if self.settings.timeout_enabled and not self.state.pump_scare:
-            self.after(self.settings.timeout, Thread(target=fade_out, daemon=True).start)
+            # Minimum 3 seconds visibility before fade can start
+            fade_delay = max(self.settings.timeout, 3000)
+            self.after(fade_delay, Thread(target=fade_out, daemon=True).start)
 
     def try_pump_scare(self) -> None:
         if self.state.pump_scare:

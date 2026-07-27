@@ -215,6 +215,28 @@ CONFIG_ITEMS = {
 
     # AI Controller
     "ai_enabled": Item("aiEnabled", BOOLEAN, BooleanVar, bool),
+    "ai_dynamic_corruption": Item("aiDynamicCorruption", BOOLEAN, BooleanVar, bool),
+    # AI Corruption Path Settings
+    "ai_corruption_min_levels": Item("aiCorruptionMinLevels", NONNEGATIVE, IntVar, int),
+    "ai_corruption_max_levels": Item("aiCorruptionMaxLevels", NONNEGATIVE, IntVar, int),
+    "ai_corruption_delay_start_ms": Item("aiCorruptionDelayStartMs", NONNEGATIVE, IntVar, int),
+    "ai_corruption_delay_min_ms": Item("aiCorruptionDelayMinMs", NONNEGATIVE, IntVar, int),
+    "ai_corruption_delay_decay": Item("aiCorruptionDelayDecay", PERCENTAGE, IntVar, int),
+    "ai_corruption_popup_start": Item("aiCorruptionPopupStart", PERCENTAGE, IntVar, int),
+    "ai_corruption_popup_end": Item("aiCorruptionPopupEnd", PERCENTAGE, IntVar, int),
+    "ai_corruption_vid_start": Item("aiCorruptionVidStart", PERCENTAGE, IntVar, int),
+    "ai_corruption_vid_end": Item("aiCorruptionVidEnd", PERCENTAGE, IntVar, int),
+    "ai_corruption_audio_start": Item("aiCorruptionAudioStart", PERCENTAGE, IntVar, int),
+    "ai_corruption_audio_end": Item("aiCorruptionAudioEnd", PERCENTAGE, IntVar, int),
+    "ai_corruption_volume_start": Item("aiCorruptionVolumeStart", PERCENTAGE, IntVar, int),
+    "ai_corruption_volume_end": Item("aiCorruptionVolumeEnd", PERCENTAGE, IntVar, int),
+    "ai_corruption_denial_chance": Item("aiCorruptionDenialChance", PERCENTAGE, IntVar, int),
+    "ai_corruption_hypno_chance": Item("aiCorruptionHypnoChance", PERCENTAGE, IntVar, int),
+    "ai_corruption_normal_hypno_cap": Item("aiCorruptionNormalHypnoCap", PERCENTAGE, IntVar, int),
+    "ai_corruption_notification_cap": Item("aiCorruptionNotificationCap", PERCENTAGE, IntVar, int),
+    "ai_corruption_moving_cap": Item("aiCorruptionMovingCap", PERCENTAGE, IntVar, int),
+    "ai_corruption_special_start_offset": Item("aiCorruptionSpecialStartOffset", NONNEGATIVE, IntVar, int),
+    "ai_xp_time_per_turn": Item("aiXpTimePerTurn", NONNEGATIVE, IntVar, int),
     "ai_api_url": Item("aiApiUrl", STRING, StringVar, str),
     "ai_api_key": Item("aiApiKey", STRING, StringVar, str),
     "ai_model": Item("aiModel", STRING, StringVar, str),
@@ -236,6 +258,15 @@ CONFIG_ITEMS = {
     "ai_forced_view_max_size": Item("aiForcedViewMaxSize", NONNEGATIVE, IntVar, int),
     "ai_tts_enabled": Item("aiTtsEnabled", BOOLEAN, BooleanVar, bool),
     "ai_corruption_bar": Item("aiCorruptionBar", BOOLEAN, BooleanVar, bool),
+    # AI Character Cards & Session
+    "ai_character_card": Item("aiCharacterCard", STRING, StringVar, str),
+    "ai_user_description": Item("aiUserDescription", STRING, StringVar, str),
+    # AI User Descriptors (for TTS prompt personalization)
+    "user_sex": Item("userSex", Schema(Union("not_set", "boy", "girl")), StringVar, str),
+    "user_cock_size": Item("userCockSize", Schema(Union("not_set", "small", "medium", "large")), StringVar, str),
+    "user_testicle_size": Item("userTesticleSize", Schema(Union("not_set", "small", "medium", "large")), StringVar, str),
+    "user_breast_size": Item("userBreastSize", Schema(Union("not_set", "none", "small", "perky", "large", "massive")), StringVar, str),
+    "user_nicknames": Item("userNicknames", STRING, StringVar, str),
 }
 # fmt: on
 

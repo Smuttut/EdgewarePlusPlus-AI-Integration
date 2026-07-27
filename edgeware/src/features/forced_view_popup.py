@@ -81,18 +81,7 @@ class ForcedViewPopup:
         label.image = photo  # Keep reference
         label.pack(fill="both", expand=True)
 
-        # Comment overlay — semi-transparent black bar at bottom
-        comment_frame = Frame(self.window, bg="black")
-        comment_frame.place(relx=0.0, rely=1.0, anchor="s", relwidth=1.0, height=40)
-
-        # Make comment frame semi-transparent by lowering its alpha
-        comment_label = Label(
-            comment_frame, text=comment, wraplength=self.width - 20,
-            fg="#ffffff", bg="black",
-            font=("Arial", max(12, int(self.width / 40))),
-        )
-        comment_label.pack(expand=True)
-
+        # Comment overlay removed — TTS speaks the analysis instead
         self.window.geometry(f"{self.width}x{self.height}+{self.x}+{self.y}")
 
         # Track as popup

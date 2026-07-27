@@ -1,0 +1,269 @@
+# Copyright (C) 2025 Araten & Marigold
+#
+# This file is part of Edgeware++.
+#
+# Edgeware++ is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# Edgeware++ is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with Edgeware++.  If not, see <https://www.gnu.org/licenses/>.
+
+import json
+import tkinter as tk
+from tkinter import (
+    Entry,
+    Frame,
+    Label,
+    StringVar,
+    filedialog,
+    messagebox,
+)
+
+from config.vars import Vars
+from config.window.widgets.layout import ConfigRow, ConfigSection, set_enabled_when
+from config.window.widgets.scroll_frame import ScrollFrame
+
+
+INTRO_TEXT = "Configure the dynamic corruption path generation. These settings control how the AI generates corruption levels, escalation curves, delay timing, special level placement, and XP thresholds. All changes take effect on the next session start. Export your config to share with other gooners~"
+
+
+def _make_int_entry(parent: Frame, label: str, var, width: int = 8, hint: str = "", enabled_var=None) -> Entry:
+    frame = Frame(parent)
+    frame.pack(fill="x", pady=2)
+    Label(frame, text=label).pack(side="left", padx=2)
+    entry = Entry(frame, textvariable=var, width=width)
+    entry.pack(side="left", padx=2)
+    if hint:
+        Label(frame, text=f"({hint})").pack(side="left", padx=2)
+    if enabled_var is not None:
+        set_enabled_when(entry, enabled=(enabled_var, True))
+    return entry
+
+
+class AICorruptionTab(ScrollFrame):
+    def __init__(self, vars: Vars) -> None:
+        super().__init__()
+
+        # --- Level Count ---
+        level_section = ConfigSection(self.viewPort, "Level Count", "Controls the total number of corruption levels. Minimum and maximum bounds are enforced — actual count depends on mood count and the caps here.")
+        level_section.pack()
+
+        _make_int_entry(level_section, "Min levels:", vars.ai_corruption_min_levels, hint="(default: 4)", enabled_var=vars.ai_enabled)
+        _make_int_entry(level_section, "Max levels:", vars.ai_corruption_max_levels, hint="(default: 16)", enabled_var=vars.ai_enabled)
+
+        # --- Delay Curve ---
+        delay_section = ConfigSection(self.viewPort, "Delay Curve", "Controls popup delay timing. Start is the delay at level 1, minimum is the fastest delay, and decay (0-100%) controls how steeply delay drops. Lower decay = faster escalation.")
+        delay_section.pack()
+
+        _make_int_entry(delay_section, "Start delay (ms):", vars.ai_corruption_delay_start_ms, hint="(default: 8000)", enabled_var=vars.ai_enabled)
+        _make_int_entry(delay_section, "Min delay (ms):", vars.ai_corruption_delay_min_ms, hint="(default: 750)", enabled_var=vars.ai_enabled)
+        _make_int_entry(delay_section, "Decay rate (%):", vars.ai_corruption_delay_decay, hint="(default: 35, lower = faster)", enabled_var=vars.ai_enabled)
+
+        # --- Escalation Curves ---
+        esc_section = ConfigSection(self.viewPort, "Escalation Curves", "Controls popup/video/audio probability ranges. Start is the minimum chance at level 1, end is the maximum at the last level. Values interpolate linearly between start and end across levels.")
+        esc_section.pack()
+
+        _make_int_entry(esc_section, "Popup start (%):", vars.ai_corruption_popup_start, hint="(default: 30)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Popup end (%):", vars.ai_corruption_popup_end, hint="(default: 100)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Video start (%):", vars.ai_corruption_vid_start, hint="(default: 5)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Video end (%):", vars.ai_corruption_vid_end, hint="(default: 80)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Audio start (%):", vars.ai_corruption_audio_start, hint="(default: 10)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Audio end (%):", vars.ai_corruption_audio_end, hint="(default: 100)", enabled_var=vars.ai_enabled)
+
+        # --- Volume ---
+        vol_section = ConfigSection(self.viewPort, "Volume Ranges", "Controls video/audio volume ranges across corruption levels.")
+        vol_section.pack()
+
+        _make_int_entry(vol_section, "Volume start (%):", vars.ai_corruption_volume_start, hint="(default: 40)", enabled_var=vars.ai_enabled)
+        _make_int_entry(vol_section, "Volume end (%):", vars.ai_corruption_volume_end, hint="(default: 100)", enabled_var=vars.ai_enabled)
+
+        # --- Special Levels ---
+        special_section = ConfigSection(self.viewPort, "Special Levels", "Denial and hypno levels are randomly placed during session start. Chance controls the probability each type appears. Normal levels have a hypno cap to prevent accidental hypno early on. Special levels start at mood_count + offset.")
+        special_section.pack()
+
+        _make_int_entry(special_section, "Denial chance (%):", vars.ai_corruption_denial_chance, hint="(default: 50)", enabled_var=vars.ai_enabled)
+        _make_int_entry(special_section, "Hypno chance (%):", vars.ai_corruption_hypno_chance, hint="(default: 50)", enabled_var=vars.ai_enabled)
+        _make_int_entry(special_section, "Normal hypno cap (%):", vars.ai_corruption_normal_hypno_cap, hint="(default: 5)", enabled_var=vars.ai_enabled)
+        _make_int_entry(special_section, "Special start offset:", vars.ai_corruption_special_start_offset, hint="(default: 2, added to mood_count)", enabled_var=vars.ai_enabled)
+
+        # --- Caps ---
+        caps_section = ConfigSection(self.viewPort, "Caps & Limits", "Maximum values for notification chance and moving chance across all levels.")
+        caps_section.pack()
+
+        _make_int_entry(caps_section, "Notification cap (%):", vars.ai_corruption_notification_cap, hint="(default: 50)", enabled_var=vars.ai_enabled)
+        _make_int_entry(caps_section, "Moving chance cap (%):", vars.ai_corruption_moving_cap, hint="(default: 10)", enabled_var=vars.ai_enabled)
+
+        # --- XP System ---
+        xp_section = ConfigSection(self.viewPort, "XP System", "Controls how much XP you earn per turn from simply existing. Higher values = faster corruption progression from idle time alone.")
+        xp_section.pack()
+
+        _make_int_entry(xp_section, "XP per turn (hundredths):", vars.ai_xp_time_per_turn, hint="(default: 50 = 0.5 XP/turn)", enabled_var=vars.ai_enabled)
+
+        # --- JSON Import/Export ---
+        io_section = ConfigSection(self.viewPort, "Import / Export Corruption Config", "Save your corruption settings to a JSON file to share with others, or load a file to apply someone else's settings. A reset button restores all corruption settings to their defaults.")
+        io_section.pack()
+
+        io_row = ConfigRow(io_section)
+        io_row.pack()
+
+        export_btn = tk.Button(io_row, text="Export Config", command=lambda: self._export_config(vars))
+        export_btn.grid(row=0, column=0, padx=5, pady=5)
+
+        import_btn = tk.Button(io_row, text="Import Config", command=lambda: self._import_config(vars))
+        import_btn.grid(row=0, column=1, padx=5, pady=5)
+
+        reset_btn = tk.Button(io_row, text="Reset to Defaults", command=lambda: self._reset_config(vars))
+        reset_btn.grid(row=0, column=2, padx=5, pady=5)
+
+    # --- Corruption-specific config keys for import/export ---
+    CORRUPTION_KEYS = [
+        "aiCorruptionMinLevels",
+        "aiCorruptionMaxLevels",
+        "aiCorruptionDelayStartMs",
+        "aiCorruptionDelayMinMs",
+        "aiCorruptionDelayDecay",
+        "aiCorruptionPopupStart",
+        "aiCorruptionPopupEnd",
+        "aiCorruptionVidStart",
+        "aiCorruptionVidEnd",
+        "aiCorruptionAudioStart",
+        "aiCorruptionAudioEnd",
+        "aiCorruptionVolumeStart",
+        "aiCorruptionVolumeEnd",
+        "aiCorruptionDenialChance",
+        "aiCorruptionHypnoChance",
+        "aiCorruptionNormalHypnoCap",
+        "aiCorruptionNotificationCap",
+        "aiCorruptionMovingCap",
+        "aiCorruptionSpecialStartOffset",
+        "aiXpTimePerTurn",
+    ]
+
+    CORRUPTION_DEFAULTS = {
+        "aiCorruptionMinLevels": 4,
+        "aiCorruptionMaxLevels": 16,
+        "aiCorruptionDelayStartMs": 8000,
+        "aiCorruptionDelayMinMs": 750,
+        "aiCorruptionDelayDecay": 35,
+        "aiCorruptionPopupStart": 30,
+        "aiCorruptionPopupEnd": 100,
+        "aiCorruptionVidStart": 5,
+        "aiCorruptionVidEnd": 80,
+        "aiCorruptionAudioStart": 10,
+        "aiCorruptionAudioEnd": 100,
+        "aiCorruptionVolumeStart": 40,
+        "aiCorruptionVolumeEnd": 100,
+        "aiCorruptionDenialChance": 50,
+        "aiCorruptionHypnoChance": 50,
+        "aiCorruptionNormalHypnoCap": 5,
+        "aiCorruptionNotificationCap": 50,
+        "aiCorruptionMovingCap": 10,
+        "aiCorruptionSpecialStartOffset": 2,
+        "aiXpTimePerTurn": 50,
+    }
+
+    # Var name mapping (config key -> vars attribute)
+    KEY_TO_VAR = {
+        "aiCorruptionMinLevels": "ai_corruption_min_levels",
+        "aiCorruptionMaxLevels": "ai_corruption_max_levels",
+        "aiCorruptionDelayStartMs": "ai_corruption_delay_start_ms",
+        "aiCorruptionDelayMinMs": "ai_corruption_delay_min_ms",
+        "aiCorruptionDelayDecay": "ai_corruption_delay_decay",
+        "aiCorruptionPopupStart": "ai_corruption_popup_start",
+        "aiCorruptionPopupEnd": "ai_corruption_popup_end",
+        "aiCorruptionVidStart": "ai_corruption_vid_start",
+        "aiCorruptionVidEnd": "ai_corruption_vid_end",
+        "aiCorruptionAudioStart": "ai_corruption_audio_start",
+        "aiCorruptionAudioEnd": "ai_corruption_audio_end",
+        "aiCorruptionVolumeStart": "ai_corruption_volume_start",
+        "aiCorruptionVolumeEnd": "ai_corruption_volume_end",
+        "aiCorruptionDenialChance": "ai_corruption_denial_chance",
+        "aiCorruptionHypnoChance": "ai_corruption_hypno_chance",
+        "aiCorruptionNormalHypnoCap": "ai_corruption_normal_hypno_cap",
+        "aiCorruptionNotificationCap": "ai_corruption_notification_cap",
+        "aiCorruptionMovingCap": "ai_corruption_moving_cap",
+        "aiCorruptionSpecialStartOffset": "ai_corruption_special_start_offset",
+        "aiXpTimePerTurn": "ai_xp_time_per_turn",
+    }
+
+    def _export_config(self, vars: Vars) -> None:
+        """Export current corruption settings to a JSON file."""
+        data = {}
+        for key in self.CORRUPTION_KEYS:
+            var_name = self.KEY_TO_VAR[key]
+            var = getattr(vars, var_name, None)
+            if var is not None:
+                data[key] = var.get()
+
+        path = filedialog.asksaveasfilename(
+            defaultextension=".json",
+            filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
+            initialfile="edgeware_corruption_config.json",
+            title="Export Corruption Config",
+        )
+        if not path:
+            return
+
+        try:
+            with open(path, "w") as f:
+                json.dump(data, f, indent=2)
+            messagebox.showinfo("Export Success", f"Corruption config exported to:\n{path}")
+        except Exception as e:
+            messagebox.showerror("Export Failed", f"Could not save file:\n{e}")
+
+    def _import_config(self, vars: Vars) -> None:
+        """Import corruption settings from a JSON file."""
+        path = filedialog.askopenfilename(
+            filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
+            title="Import Corruption Config",
+        )
+        if not path:
+            return
+
+        try:
+            with open(path, "r") as f:
+                data = json.load(f)
+        except (json.JSONDecodeError, OSError) as e:
+            messagebox.showerror("Import Failed", f"Could not read file:\n{e}")
+            return
+
+        # Validate and apply
+        errors = []
+        for key, value in data.items():
+            if key not in self.KEY_TO_VAR:
+                errors.append(f"Unknown key: {key}")
+                continue
+            var_name = self.KEY_TO_VAR[key]
+            var = getattr(vars, var_name, None)
+            if var is None:
+                errors.append(f"Missing var for key: {key}")
+                continue
+            try:
+                var.set(int(value))
+            except (ValueError, TypeError):
+                errors.append(f"Invalid value for {key}: {value}")
+
+        if errors:
+            messagebox.showwarning("Import Warnings", f"Applied successfully, but:\n" + "\n".join(errors))
+        else:
+            messagebox.showinfo("Import Success", "Corruption config imported successfully!")
+
+    def _reset_config(self, vars: Vars) -> None:
+        """Reset all corruption settings to defaults."""
+        if not messagebox.askyesno("Reset Config", "Reset all corruption settings to defaults?\n\nThis cannot be undone."):
+            return
+
+        for key, default_val in self.CORRUPTION_DEFAULTS.items():
+            var_name = self.KEY_TO_VAR[key]
+            var = getattr(vars, var_name, None)
+            if var is not None:
+                var.set(default_val)
+
+        messagebox.showinfo("Reset Complete", "All corruption settings restored to defaults.")

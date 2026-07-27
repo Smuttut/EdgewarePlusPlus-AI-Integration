@@ -76,6 +76,7 @@ class Data:
     PACKS = ROOT / "packs"
     PRESETS = ROOT / "presets"
     BLACKLIST = ROOT / "blacklist"
+    CHARACTERS = ROOT / "characters"
 
     # Files
     CONFIG = ROOT / "config.json"
