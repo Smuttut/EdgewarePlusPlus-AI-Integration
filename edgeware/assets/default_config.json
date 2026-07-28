@@ -144,6 +144,7 @@
   "aiScreenAwareness": 1,
   "aiScreenFrequency": 10,
   "aiTtsEnabled": 1,
+  "aiTtsVoice": "en-US-AvaMultilingualNeural",
   "aiCorruptionBar": 1,
   "aiCharacterCard": "default",
   "aiUserDescription": "",

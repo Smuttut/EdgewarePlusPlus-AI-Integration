@@ -1237,7 +1237,7 @@ You will receive screenshot analysis results. Use them to:
     def _speak_tts_sync(self, text: str) -> None:
         """Speak text using edge-tts (sync, blocking within the TTS thread)."""
         try:
-            voice = "en-US-AvaMultilingualNeural"
+            voice = getattr(self.settings, "ai_tts_voice", None) or "en-US-AvaMultilingualNeural"
             import os
             import tempfile
 

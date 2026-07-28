@@ -16,6 +16,10 @@
 # along with Edgeware++.  If not, see <https://www.gnu.org/licenses/>.
 
 
+import asyncio
+import tkinter as tk
+import edge_tts
+
 from tkinter import (
     Entry,
     Frame,
@@ -203,6 +207,106 @@ class AIControllerTab(ScrollFrame):
         tts_row.pack()
         tts_toggle = ConfigToggle(tts_row, "Enable TTS Voice", variable=vars.ai_tts_enabled)
         tts_toggle.grid(0, 0)
+
+        # Voice selector dropdown
+        voices_data = []
+        try:
+            voices_data = asyncio.get_event_loop().run_until_complete(edge_tts.list_voices())
+        except Exception:
+            pass
+
+        # Build display labels: "locale — name (gender)"
+        voice_ids = sorted([v["ShortName"] for v in voices_data]) if voices_data else []
+        voice_labels = []
+        for vid in voice_ids:
+            vd = next((v for v in voices_data if v["ShortName"] == vid), None)
+            if vd:
+                locale = vd.get("Locale", "")
+                gender = vd.get("Gender", "")
+                display = f"{locale} — {vid} ({gender})"
+                voice_labels.append((display, vid))
+
+        # Current voice from config
+        current_voice = vars.ai_tts_voice.get() if vars.ai_tts_voice.get() else "en-US-AvaMultilingualNeural"
+        # Find matching label for current voice
+        current_label = None
+        for label, vid in voice_labels:
+            if vid == current_voice:
+                current_label = label
+                break
+        if not current_label:
+            current_label = f"Default ({current_voice})"
+            voice_labels.insert(0, (current_label, current_voice))
+
+        # Dropdown frame
+        voice_frame = Frame(tts_section)
+        voice_frame.pack(fill="x", pady=2)
+        Label(voice_frame, text="Voice:").pack(side="left", padx=2)
+
+        voice_var = StringVar(value=current_label)
+        voice_combo = ttk.Combobox(voice_frame, values=[v[0] for v in voice_labels], textvariable=voice_var, width=45, state="readonly")
+        voice_combo.pack(side="left", padx=2)
+        set_enabled_when(voice_combo, enabled=(vars.ai_tts_enabled, True))
+
+        # Sync combobox selection back to vars.ai_tts_voice (store the actual voice ID, not the display label)
+        def sync_voice(*_: object) -> None:
+            chosen = voice_var.get()
+            for label, vid in voice_labels:
+                if label == chosen:
+                    vars.ai_tts_voice.set(vid)
+                    return
+        voice_var.trace_add("write", sync_voice)
+
+        # Test voice button
+        def test_voice() -> None:
+            # Get current voice ID
+            chosen_label = voice_var.get()
+            test_vid = None
+            for label, vid in voice_labels:
+                if label == chosen_label:
+                    test_vid = vid
+                    break
+            if not test_vid:
+                test_vid = current_voice
+
+            test_btn.configure(state="disabled", text="Playing...")
+            try:
+                import os
+                import tempfile
+                import subprocess
+
+                sample_text = "Hello gooner~ Ready to get corrupted?"
+                fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
+                os.close(fd)
+
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+                try:
+                    communicate = edge_tts.Communicate(sample_text, test_vid)
+                    loop.run_until_complete(communicate.save(tmp_path))
+                finally:
+                    loop.close()
+
+                proc = subprocess.Popen(
+                    ["mpv", "--no-terminal", "--no-osc", tmp_path],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                proc.wait()
+
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+            except Exception as e:
+                from tkinter import messagebox
+                messagebox.showerror("TTS Test Failed", f"Could not play test voice:\n{e}")
+            finally:
+                test_btn.configure(state="normal", text="Test Voice")
+
+        test_btn = tk.Button(voice_frame, text="Test Voice", command=test_voice)
+        test_btn.pack(side="left", padx=2)
+        set_enabled_when(test_btn, enabled=(vars.ai_tts_enabled, True))
 
         # Character Personality section
         char_section = ConfigSection(self.viewPort, "Character Personality", "Choose a character card to shape the AI's personality and tone. Character cards are SillyTavern-compatible (PNG or JSON). Cards are loaded from the global characters directory and persist across packs. Voice is NOT auto-controlled by cards — TTS voice remains independent. Character is locked at session start; no mid-session switching.")

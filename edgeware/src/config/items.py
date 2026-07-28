@@ -257,6 +257,7 @@ CONFIG_ITEMS = {
     "ai_forced_view_min_size": Item("aiForcedViewMinSize", NONNEGATIVE, IntVar, int),
     "ai_forced_view_max_size": Item("aiForcedViewMaxSize", NONNEGATIVE, IntVar, int),
     "ai_tts_enabled": Item("aiTtsEnabled", BOOLEAN, BooleanVar, bool),
+    "ai_tts_voice": Item("aiTtsVoice", STRING, StringVar, str),
     "ai_corruption_bar": Item("aiCorruptionBar", BOOLEAN, BooleanVar, bool),
     # AI Character Cards & Session
     "ai_character_card": Item("aiCharacterCard", STRING, StringVar, str),
