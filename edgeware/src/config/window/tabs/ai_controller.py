@@ -299,7 +299,7 @@ class AIControllerTab(ScrollFrame):
                 import tempfile
                 import subprocess
 
-                sample_text = "Hello gooner~ Ready to get corrupted?"
+                sample_text = "Hello gooner. Ready to get corrupted?"
                 fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
                 os.close(fd)
 

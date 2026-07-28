@@ -1238,6 +1238,8 @@ You will receive screenshot analysis results. Use them to:
         """Speak text using edge-tts (sync, blocking within the TTS thread)."""
         try:
             voice = getattr(self.settings, "ai_tts_voice", None) or "en-US-AvaMultilingualNeural"
+            # Strip tildes — some voices pronounce "~" as "tilde"
+            text = text.replace("~", "")
             import os
             import tempfile
 
