@@ -21,6 +21,7 @@ import tkinter as tk
 import edge_tts
 
 from tkinter import (
+    BooleanVar,
     Entry,
     Frame,
     Label,
@@ -215,54 +216,77 @@ class AIControllerTab(ScrollFrame):
         except Exception:
             pass
 
-        # Build display labels: "locale — name (gender)"
-        voice_ids = sorted([v["ShortName"] for v in voices_data]) if voices_data else []
-        voice_labels = []
-        for vid in voice_ids:
+        # Build master list: (display_label, voice_id)
+        all_voice_labels = []
+        for vid in sorted([v["ShortName"] for v in voices_data]) if voices_data else []:
             vd = next((v for v in voices_data if v["ShortName"] == vid), None)
             if vd:
                 locale = vd.get("Locale", "")
                 gender = vd.get("Gender", "")
                 display = f"{locale} — {vid} ({gender})"
-                voice_labels.append((display, vid))
+                all_voice_labels.append((display, vid))
 
         # Current voice from config
         current_voice = vars.ai_tts_voice.get() if vars.ai_tts_voice.get() else "en-US-AvaMultilingualNeural"
-        # Find matching label for current voice
-        current_label = None
-        for label, vid in voice_labels:
-            if vid == current_voice:
-                current_label = label
-                break
-        if not current_label:
-            current_label = f"Default ({current_voice})"
-            voice_labels.insert(0, (current_label, current_voice))
+
+        # Show-all-languages toggle (default: English only)
+        show_all_lang_var = BooleanVar(value=False)
+
+        def filter_voices() -> list[tuple[str, str]]:
+            if show_all_lang_var.get():
+                return all_voice_labels
+            return [(l, v) for l, v in all_voice_labels if v.startswith("en-")]
+
+        def update_voice_list(*_: object) -> None:
+            filtered = filter_voices()
+            voice_combo.configure(values=[v[0] for v in filtered])
+            # If current selection is no longer in filtered list, reset to first
+            if voice_var.get() not in [v[0] for v in filtered]:
+                if filtered:
+                    voice_var.set(filtered[0][0])
+                else:
+                    voice_var.set("")
 
         # Dropdown frame
         voice_frame = Frame(tts_section)
         voice_frame.pack(fill="x", pady=2)
         Label(voice_frame, text="Voice:").pack(side="left", padx=2)
 
-        voice_var = StringVar(value=current_label)
-        voice_combo = ttk.Combobox(voice_frame, values=[v[0] for v in voice_labels], textvariable=voice_var, width=45, state="readonly")
+        initial_filtered = filter_voices()
+        # Find matching label for current voice in initial (English-only) filter
+        initial_label = None
+        for label, vid in initial_filtered:
+            if vid == current_voice:
+                initial_label = label
+                break
+        if not initial_label:
+            # Current voice not in English list — still show it
+            initial_label = f"Default ({current_voice})"
+            initial_filtered.insert(0, (initial_label, current_voice))
+
+        voice_var = StringVar(value=initial_label)
+        voice_combo = ttk.Combobox(voice_frame, values=[v[0] for v in initial_filtered], textvariable=voice_var, width=45, state="readonly")
         voice_combo.pack(side="left", padx=2)
         set_enabled_when(voice_combo, enabled=(vars.ai_tts_enabled, True))
 
         # Sync combobox selection back to vars.ai_tts_voice (store the actual voice ID, not the display label)
         def sync_voice(*_: object) -> None:
             chosen = voice_var.get()
-            for label, vid in voice_labels:
+            for label, vid in all_voice_labels:
                 if label == chosen:
                     vars.ai_tts_voice.set(vid)
                     return
         voice_var.trace_add("write", sync_voice)
+
+        # Wire filter toggle to update dropdown
+        show_all_lang_var.trace_add("write", update_voice_list)
 
         # Test voice button
         def test_voice() -> None:
             # Get current voice ID
             chosen_label = voice_var.get()
             test_vid = None
-            for label, vid in voice_labels:
+            for label, vid in all_voice_labels:
                 if label == chosen_label:
                     test_vid = vid
                     break
@@ -307,6 +331,12 @@ class AIControllerTab(ScrollFrame):
         test_btn = tk.Button(voice_frame, text="Test Voice", command=test_voice)
         test_btn.pack(side="left", padx=2)
         set_enabled_when(test_btn, enabled=(vars.ai_tts_enabled, True))
+
+        # "Show all languages" checkbox below the dropdown
+        show_all_frame = Frame(tts_section)
+        show_all_frame.pack(fill="x", pady=2)
+        show_all_check = tk.Checkbutton(show_all_frame, text="Show all languages", variable=show_all_lang_var)
+        show_all_check.pack(side="left", padx=2)
 
         # Character Personality section
         char_section = ConfigSection(self.viewPort, "Character Personality", "Choose a character card to shape the AI's personality and tone. Character cards are SillyTavern-compatible (PNG or JSON). Cards are loaded from the global characters directory and persist across packs. Voice is NOT auto-controlled by cards — TTS voice remains independent. Character is locked at session start; no mid-session switching.")
