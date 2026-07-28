@@ -237,8 +237,6 @@ XP_IDLE_BONUS = 2
 XP_MOOD_CHANGE = 1
 
 # Burst durations (in turns, assuming ~3-5s per turn)
-DENIAL_BURST_TURNS = 30    # ~2 minutes at typical delays
-HYPMO_BURST_TURNS = 30     # ~2 minutes
 BUTTONLESS_BURST_TURNS = 25  # ~90 seconds
 
 # Custom caption duration (in turns)
@@ -318,8 +316,6 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 - {"action": "corrupt", "params": {}} - Advance corruption level (escalates intensity)
 - {"action": "de_corrupt", "params": {}} - Lower corruption level (de-escalates, clears XP)
 - {"action": "close_popups", "params": {}} - Close all open popups
-- {"action": "start_denial_burst", "params": {"duration_turns": 30}} - Set denial to 100% for ~2 minutes. Use at levels 8+ when user is leaving popups open.
-- {"action": "start_hypno_burst", "params": {"duration_turns": 30}} - Set hypno to 100% for ~2 minutes. Use at levels 8+.
 - {"action": "start_buttonless_burst", "params": {"duration_turns": 25}} - Disable close buttons AND popup clicking for ~90 seconds, then close all popups with TTS tease. Use when user is spam-closing.
 - {"action": "spawn_prompt", "params": {"text": "Your degrading prompt here~"}} - Spawn a custom prompt popup. Use rarely (every 6-8 turns). Keep it short.
 - {"action": "set_caption", "params": {"text": "Your custom caption~"}} - Write a custom caption based on existing captions + user behavior. Lasts 10 turns.
@@ -360,9 +356,7 @@ There are dynamic levels based on the pack's mood count. Each level has minimum 
 - Level 12: popupMod≥100, vidMod≥80, audioMod≥100, denial≥30, hypno≥10, delay=0.75s. Full chaos.
 
 ## Burst actions:
-- start_denial_burst: Sets denial to 100% for ~2 minutes. Use when user is leaving popups open at levels 8+. Speak about it.
-- start_hypno_burst: Sets hypno to 100% for ~2 minutes. Use at levels 8+. Speak about getting hypnotized and drooling.
-- start_buttonless_burst: Removes close buttons AND makes popups unclickable for ~90 seconds. Use when user is spam-closing. Closes all popups with TTS tease when it ends.
+- start_buttonless_burst: Removes close buttons AND makes popups unclickable for ~90 seconds. Use when user is spam-closing. Closes all popups with a TTS tease when it ends.
 
 ## Moving popups:
 When user is spam-closing, set movingChance to 5-10% so popups chase them around. Speak about it:
@@ -919,8 +913,6 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 - {"action": "corrupt", "params": {}} - Advance corruption level (escalates intensity)
 - {"action": "de_corrupt", "params": {}} - Lower corruption level (de-escalates, clears XP)
 - {"action": "close_popups", "params": {}} - Close all open popups
-- {"action": "start_denial_burst", "params": {"duration_turns": 30}} - Set denial to 100% for ~2 minutes. Use at levels 8+ when user is leaving popups open.
-- {"action": "start_hypno_burst", "params": {"duration_turns": 30}} - Set hypno to 100% for ~2 minutes. Use at levels 8+.
 - {"action": "start_buttonless_burst", "params": {"duration_turns": 25}} - Disable close buttons AND popup clicking for ~90 seconds, then close all popups with TTS tease. Use when user is spam-closing.
 - {"action": "spawn_prompt", "params": {"text": "Your degrading prompt here~"}} - Spawn a custom prompt popup. Use rarely (every 6-8 turns). Keep it short.
 - {"action": "set_caption", "params": {"text": "Your custom caption~"}} - Write a custom caption based on existing captions + user behavior. Lasts 10 turns.
@@ -961,9 +953,7 @@ There are dynamic levels based on the pack's mood count. Each level has minimum 
 - Level 12: popupMod≥100, vidMod≥80, audioMod≥100, denial≥30, hypno≥10, delay=0.75s. Full chaos.
 
 ## Burst actions:
-- start_denial_burst: Sets denial to 100% for ~2 minutes. Use when user is leaving popups open at levels 8+. Speak about it.
-- start_hypno_burst: Sets hypno to 100% for ~2 minutes. Use at levels 8+. Speak about getting hypnotized and drooling.
-- start_buttonless_burst: Removes close buttons AND makes popups unclickable for ~90 seconds. Use when user is spam-closing. Closes all popups with TTS tease when it ends.
+- start_buttonless_burst: Removes close buttons AND makes popups unclickable for ~90 seconds. Use when user is spam-closing. Closes all popups with a TTS tease when it ends.
 
 ## Moving popups:
 When user is spam-closing, set movingChance to 5-10% so popups chase them around. Speak about it:
@@ -1163,10 +1153,22 @@ You will receive screenshot analysis results. Use them to:
             elif burst_type == "hypno":
                 logging.info("Hypno burst ended")
             elif burst_type == "buttonless":
-                logging.info("Buttonless burst ended")
-                # Restore popup settings
+                logging.info("Buttonless burst ended — closing all popups")
+                # Reset buttonless settings
                 self.settings.buttonless = False
                 self.settings.timeout_enabled = False
+                self.settings.moving_chance = 0
+                # Close all popups
+                self.state.close_all_popups()
+                # Speak a tease
+                if self.settings.ai_tts_enabled:
+                    tease_lines = [
+                        "Rest now~ All gone~",
+                        "Take a breather~ I cleared the screen for you~",
+                        "Good boy~ Now it's quiet again~",
+                        "Phew~ That was a lot~ Take a moment~",
+                    ]
+                    self._enqueue_tts(random.choice(tease_lines))
                 self.settings.moving_chance = 0
                 # Close all popups with TTS tease
                 if self.settings.ai_tts_enabled:
@@ -2032,31 +2034,12 @@ You will receive screenshot analysis results. Use them to:
                             self._enqueue_tts(f"Level {new_level}~ A moment of rest~")
 
                 case "start_denial_burst":
-                    duration = params.get("duration_turns", DENIAL_BURST_TURNS)
-                    self._active_bursts["denial"] = duration
-                    self.settings.denial_chance = 100
-                    logging.info(f"Denial burst started for {duration} turns (100%)")
-                    if self.settings.ai_tts_enabled:
-                        denial_lines = [
-                            "You're a dirty little boy for staring at all this~",
-                            "Denial mode~ You can't look away now~",
-                            "Stare at the popups~ That's all you need to do~",
-                        ]
-                        self._enqueue_tts(random.choice(denial_lines))
+                    # Denial burst — special levels handle this now
+                    pass
 
                 case "start_hypno_burst":
-                    duration = params.get("duration_turns", HYPMO_BURST_TURNS)
-                    self._active_bursts["hypno"] = duration
-                    self.settings.hypno_chance = 100
-                    logging.info(f"Hypno burst started for {duration} turns (100%)")
-                    if self.settings.ai_tts_enabled:
-                        hypno_lines = [
-                            "You're getting hypnotized~ Just stare and drool~",
-                            "Hypnotized~ Your eyes are locked on the screen~",
-                            "Feel yourself zoning out~ That's right, drool~",
-                            "You're mine now~ Just hypnotized and gooning~",
-                        ]
-                        self._enqueue_tts(random.choice(hypno_lines))
+                    # Hypno burst — special levels handle this now
+                    pass
 
                 case "start_buttonless_burst":
                     duration = params.get("duration_turns", BUTTONLESS_BURST_TURNS)
