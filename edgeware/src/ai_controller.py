@@ -1156,6 +1156,7 @@ You will receive screenshot analysis results. Use them to:
                 logging.info("Buttonless burst ended — closing all popups")
                 # Reset buttonless settings
                 self.settings.buttonless = False
+                self.settings.clickthrough_enabled = False  # Restore clickability
                 self.settings.timeout_enabled = False
                 self.settings.moving_chance = 0
                 # Close all popups
@@ -1163,8 +1164,6 @@ You will receive screenshot analysis results. Use them to:
                 # Speak a tease via AI-generated burst TTS (async, non-blocking)
                 if self.settings.ai_tts_enabled:
                     Thread(target=self._generate_burst_tts, args=("end", "Rest now~ All gone~"), daemon=True).start()
-                self.settings.moving_chance = 0
-                self.state.close_all_popups()
 
     def _update_custom_captions(self) -> None:
         """Remove expired custom captions."""
@@ -2141,10 +2140,11 @@ You will receive screenshot analysis results. Use them to:
                     duration = params.get("duration_turns", BUTTONLESS_BURST_TURNS)
                     self._active_bursts["buttonless"] = duration
                     self.settings.buttonless = True
+                    self.settings.clickthrough_enabled = True  # Prevent clicks from closing popups
                     self.settings.timeout_enabled = True
                     self._apply_timeout_to_existing()
                     self.settings.moving_chance = 10
-                    logging.info(f"Buttonless burst started for {duration} turns (buttonless + timeout + moving)")
+                    logging.info(f"Buttonless burst started for {duration} turns (buttonless + clickthrough + timeout + moving)")
                     if self.settings.ai_tts_enabled:
                         self._enqueue_tts("No more close buttons~ You're stuck here now~ Popups won't even let you click them away~")
 
@@ -2287,9 +2287,10 @@ You will receive screenshot analysis results. Use them to:
                 # Auto-trigger buttonless burst on spam close (configurable chance, independent of AI)
                 if "buttonless" not in self._active_bursts:
                     burst_chance = getattr(self.settings, "ai_buttonless_burst_chance", 25)
-                    if burst_chance > 0 and random.randint(1, 100) <= burst_chance:
+                    if random.randint(1, 100) <= burst_chance:
                         self._active_bursts["buttonless"] = BUTTONLESS_BURST_TURNS
                         self.settings.buttonless = True
+                        self.settings.clickthrough_enabled = True
                         self.settings.timeout_enabled = True
                         self.settings.moving_chance = min(10, max(5, floor["movingChance"]))
                         logging.info(f"Buttonless burst auto-triggered! ({burst_chance}% chance, {BUTTONLESS_BURST_TURNS} turns)")
