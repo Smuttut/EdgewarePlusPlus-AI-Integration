@@ -85,6 +85,7 @@ def main(root: Tk, settings: Settings, pack: Pack, targets: list[RollTarget], st
                 break
         # Update corruption bar — read XP from AI controller (the real tracker)
         if corruption_bar:
+            corruption_bar._max_level = getattr(ai, "max_corruption_level", None)
             corruption_bar.update(ai.corruption_xp, state.corruption_level)
 
     # Run AI in background — does NOT block the roll

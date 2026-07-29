@@ -124,6 +124,7 @@
   "aiCorruptionMovingCap": 10,
   "aiCorruptionSpecialStartOffset": 2,
   "aiXpTimePerTurn": 50,
+  "aiButtonlessBurstChance": 25,
   "aiApiUrl": "http://127.0.0.1:8080/v1/chat/completions",
   "aiApiKey": "",
   "aiModel": "qwen3-8b",

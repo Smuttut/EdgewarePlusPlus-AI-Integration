@@ -34,7 +34,8 @@ XP_THRESHOLDS = {
     1: 15, 2: 28, 3: 42, 4: 58, 5: 78, 6: 100, 7: 125, 8: 155, 9: 190, 10: 230, 11: 280,
 }
 
-MAX_CORRUPTION_LEVEL = 12
+# Dynamic max level — overridden at runtime by the AI controller
+DYNAMIC_MAX_LEVEL = None
 
 # Color gradient: blue → teal → green → yellow → orange → red → dark red → black
 LEVEL_COLORS = {
@@ -63,6 +64,7 @@ class CorruptionBar:
         self.last_level = state.corruption_level
         self.last_xp = 0
         self.visible = True
+        self._max_level = None  # Set by main loop from AI controller's max_corruption_level
 
         # Bar dimensions
         self.bar_width = 300
@@ -131,7 +133,8 @@ class CorruptionBar:
 
     def update(self, xp: int = 0, level: int = 0) -> None:
         """Update the bar with current XP and level."""
-        current_level = max(1, min(level if level else self.state.corruption_level, MAX_CORRUPTION_LEVEL))
+        max_level = self._max_level if self._max_level else 12
+        current_level = max(1, min(level if level else self.state.corruption_level, max_level))
         current_xp = xp if xp else getattr(self.state, "corruption_xp", 0)
 
         # Check if level changed — flash effect

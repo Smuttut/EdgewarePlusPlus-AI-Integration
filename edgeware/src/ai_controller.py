@@ -2188,6 +2188,24 @@ You will receive screenshot analysis results. Use them to:
                         ]
                         self._enqueue_tts(random.choice(moving_lines))
 
+                # Auto-trigger buttonless burst on spam close (configurable chance, independent of AI)
+                if "buttonless" not in self._active_bursts:
+                    burst_chance = getattr(self.settings, "ai_buttonless_burst_chance", 25)
+                    if burst_chance > 0 and random.randint(1, 100) <= burst_chance:
+                        self._active_bursts["buttonless"] = BUTTONLESS_BURST_TURNS
+                        self.settings.buttonless = True
+                        self.settings.timeout_enabled = True
+                        self.settings.moving_chance = min(10, max(5, floor["movingChance"]))
+                        logging.info(f"Buttonless burst auto-triggered! ({burst_chance}% chance, {BUTTONLESS_BURST_TURNS} turns)")
+                        if self.settings.ai_tts_enabled:
+                            burst_lines = [
+                                "Now the buttons are gone~ You can't close them anymore~",
+                                "Close them all at once~ Now they won't let you go~",
+                                "You keep clicking? Okay~ No more buttons~",
+                                "Stay still~ The popups are yours now~",
+                            ]
+                            self._enqueue_tts(random.choice(burst_lines))
+
             # Forced View: auto-trigger based on frequency setting
             self._forced_view_turns_since_last += 1
             if self.settings.ai_forced_view_enabled and self._forced_view_turns_since_last >= self.settings.ai_forced_view_frequency:

@@ -104,7 +104,13 @@ class AICorruptionTab(ScrollFrame):
         xp_section = ConfigSection(self.viewPort, "XP System", "Controls how much XP you earn per turn from simply existing. Higher values = faster corruption progression from idle time alone.")
         xp_section.pack()
 
-        _make_int_entry(xp_section, "XP per turn (hundredths):", vars.ai_xp_time_per_turn, hint="(default: 50 = 0.5 XP/turn)", enabled_var=vars.ai_enabled)
+        _make_int_entry(xp_section, "XP per turn (hundredths):", vars.ai_xp_time_per_turn, hint="(default: 50 = .5 XP/turn)", enabled_var=vars.ai_enabled)
+
+        # --- Buttonless Burst ---
+        burst_section = ConfigSection(self.viewPort, "Buttonless Burst", "When you spam-close popups, there's a chance a buttonless burst triggers automatically — removing close buttons and making popups unclickable for ~90 seconds. Set to 0 to disable auto-trigger (AI can still trigger it).")
+        burst_section.pack()
+
+        _make_int_entry(burst_section, "Auto-trigger chance on spam close (%):", vars.ai_buttonless_burst_chance, hint="(default: 25)", enabled_var=vars.ai_enabled)
 
         # --- JSON Import/Export ---
         io_section = ConfigSection(self.viewPort, "Import / Export Corruption Config", "Save your corruption settings to a JSON file to share with others, or load a file to apply someone else's settings. A reset button restores all corruption settings to their defaults.")
@@ -144,6 +150,7 @@ class AICorruptionTab(ScrollFrame):
         "aiCorruptionMovingCap",
         "aiCorruptionSpecialStartOffset",
         "aiXpTimePerTurn",
+        "aiButtonlessBurstChance",
     ]
 
     CORRUPTION_DEFAULTS = {
@@ -167,6 +174,7 @@ class AICorruptionTab(ScrollFrame):
         "aiCorruptionMovingCap": 10,
         "aiCorruptionSpecialStartOffset": 2,
         "aiXpTimePerTurn": 50,
+        "aiButtonlessBurstChance": 25,
     }
 
     # Var name mapping (config key -> vars attribute)
@@ -191,6 +199,7 @@ class AICorruptionTab(ScrollFrame):
         "aiCorruptionMovingCap": "ai_corruption_moving_cap",
         "aiCorruptionSpecialStartOffset": "ai_corruption_special_start_offset",
         "aiXpTimePerTurn": "ai_xp_time_per_turn",
+        "aiButtonlessBurstChance": "ai_buttonless_burst_chance",
     }
 
     def _export_config(self, vars: Vars) -> None:
