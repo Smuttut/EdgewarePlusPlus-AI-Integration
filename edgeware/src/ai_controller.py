@@ -1160,27 +1160,10 @@ You will receive screenshot analysis results. Use them to:
                 self.settings.moving_chance = 0
                 # Close all popups
                 self.state.close_all_popups()
-                # Speak a tease
+                # Speak a tease via AI-generated burst TTS (async, non-blocking)
                 if self.settings.ai_tts_enabled:
-                    tease_lines = [
-                        "Rest now~ All gone~",
-                        "Take a breather~ I cleared the screen for you~",
-                        "Good boy~ Now it's quiet again~",
-                        "Phew~ That was a lot~ Take a moment~",
-                    ]
-                    self._enqueue_tts(random.choice(tease_lines))
+                    Thread(target=self._generate_burst_tts, args=("end", "Rest now~ All gone~"), daemon=True).start()
                 self.settings.moving_chance = 0
-                # Close all popups with TTS tease
-                if self.settings.ai_tts_enabled:
-                    tease_lines = [
-                        "All gone~ Did it not bother you?",
-                        "Look~ You couldn't even close them properly~",
-                        "Oops~ All cleared. Ready for more?",
-                        "That's enough rest~ Back to gooning~",
-                        "Poof~ Now let the real fun begin~",
-                        "Rest time's over~",
-                    ]
-                    self._enqueue_tts(random.choice(tease_lines))
                 self.state.close_all_popups()
 
     def _update_custom_captions(self) -> None:
@@ -1389,6 +1372,119 @@ You will receive screenshot analysis results. Use them to:
             f'Return ONLY a JSON object like: {{"comment": "Look at those blue breasts~ I bet you\'re leaking just staring at them~", "focus": "blue breasts, teasing"}}'
         )
 
+    def _build_burst_tts_prompt(self, phase: str) -> str:
+        """Build a focused prompt for buttonless burst TTS line generation.
+        
+        phase: 'start' (burst begins) or 'end' (burst ends, popups close).
+        """
+        level = self.state.corruption_level
+        popup_count = self.state.popup_number
+        
+        # Character card info
+        card = self.character_card
+        char_name = card.name or "AI"
+        char_persona = card.personality or ""
+        
+        # User descriptors
+        user_sex = self.settings.user_sex or "not_set"
+        user_cock_size = self.settings.user_cock_size or "not_set"
+        user_testicle_size = self.settings.user_testicle_size or "not_set"
+        user_breast_size = self.settings.user_breast_size or "not_set"
+        user_nicknames = self.settings.user_nicknames or "good boy"
+        
+        # Nicknames
+        nicknames = [n.strip() for n in user_nicknames.split(",") if n.strip()]
+        nickname_line = ""
+        if nicknames and random.random() < 0.33:
+            nickname_line = f"Nicknames: {', '.join(nicknames)}\n"
+        
+        # Tier assignment
+        tier_num, tier_desc, special_context = self._get_tier(level)
+        
+        # Special level context
+        special_instruction = ""
+        if special_context == "denial":
+            special_instruction = "\nThis is a DENIAL level — remind them they can't cum yet!"
+        elif special_context == "hypno":
+            special_instruction = "\nThis is a HYPNO level — tell them they're hypnotized and drooling!"
+        
+        max_level = getattr(self, 'max_corruption_level', 12) or 12
+        
+        # Phase-specific instructions
+        if phase == "start":
+            phase_instruction = (
+                "You just removed all close buttons from the popups and made them unclickable. "
+                "Tell the user they're trapped — the popups won't let them go now."
+            )
+        else:
+            phase_instruction = (
+                "The buttonless burst is over and you're closing all the popups. "
+                "Tease them that they got a taste — but more is coming."
+            )
+        
+        return (
+            f"You are {char_name}, controlling a masturbation session.\n"
+            f"{char_persona}\n\n"
+            f"User: sex={user_sex}, cock={user_cock_size}, testicles={user_testicle_size}, breasts={user_breast_size}.\n"
+            f"{nickname_line}"
+            f"Current state: corruption level {level}/{max_level}, {popup_count} popups open.\n"
+            f"Intensity: {tier_desc}{special_instruction}\n\n"
+            f"{phase_instruction}\n\n"
+            f"Speak TO the user about THEIR body, not yours.\n"
+            f"Return ONLY a JSON object with a 'text' field containing a short, lewd teasing line (max 20 words).\n"
+            f'Example: {{"text": "No buttons now~ Just let them fill you up~"}}'
+        )
+    
+    def _generate_burst_tts(self, phase: str, fallback_line: str) -> None:
+        """Make a lightweight text-only API call to generate a burst TTS line.
+        
+        phase: 'start' or 'end'.
+        fallback_line: used if the API call fails or times out.
+        """
+        api_url = self.settings.ai_api_url
+        api_key = self.settings.ai_api_key
+        model = self.settings.ai_model
+        
+        prompt = self._build_burst_tts_prompt(phase)
+        
+        messages = [
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": "Generate a teasing line:"},
+        ]
+        
+        # Wait for main AI turn lock to release (up to 3 seconds)
+        deadline = time.time() + 3
+        while time.time() < deadline:
+            if not self._ai_turn_lock.locked():
+                break
+            time.sleep(0.1)
+        
+        try:
+            data = json.dumps({
+                "model": model,
+                "messages": messages,
+                "temperature": 0.7,
+                "max_tokens": 100,
+                "response_format": {"type": "json_object"},
+                "chat_template_kwargs": {"enable_thinking": False},
+            }).encode("utf-8")
+            
+            headers = {"Content-Type": "application/json"}
+            if api_key:
+                headers["Authorization"] = f"Bearer {api_key}"
+            
+            req = urllib.request.Request(api_url, data=data, headers=headers)
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                result = json.loads(resp.read().decode("utf-8"))
+                content = result["choices"][0]["message"]["content"]
+                parsed = json.loads(content)
+                line = parsed.get("text", fallback_line)
+                self._enqueue_tts(line)
+                logging.info(f"Burst {phase} TTS: {line}")
+        except Exception as e:
+            logging.debug(f"Burst TTS API failed ({phase}): {e}")
+            self._enqueue_tts(fallback_line)
+    
     def _build_forced_tts_prompt(self) -> str:
         """Build a focused prompt for forced TTS line generation."""
         level = self.state.corruption_level
@@ -2198,13 +2294,8 @@ You will receive screenshot analysis results. Use them to:
                         self.settings.moving_chance = min(10, max(5, floor["movingChance"]))
                         logging.info(f"Buttonless burst auto-triggered! ({burst_chance}% chance, {BUTTONLESS_BURST_TURNS} turns)")
                         if self.settings.ai_tts_enabled:
-                            burst_lines = [
-                                "Now the buttons are gone~ You can't close them anymore~",
-                                "Close them all at once~ Now they won't let you go~",
-                                "You keep clicking? Okay~ No more buttons~",
-                                "Stay still~ The popups are yours now~",
-                            ]
-                            self._enqueue_tts(random.choice(burst_lines))
+                            # Speak a tease via AI-generated burst TTS (async, non-blocking)
+                            Thread(target=self._generate_burst_tts, args=("start", "Now the buttons are gone~"), daemon=True).start()
 
             # Forced View: auto-trigger based on frequency setting
             self._forced_view_turns_since_last += 1
