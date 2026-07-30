@@ -238,6 +238,8 @@ CONFIG_ITEMS = {
     "ai_corruption_special_start_offset": Item("aiCorruptionSpecialStartOffset", NONNEGATIVE, IntVar, int),
     "ai_xp_time_per_turn": Item("aiXpTimePerTurn", NONNEGATIVE, IntVar, int),
     "ai_buttonless_burst_chance": Item("aiButtonlessBurstChance", PERCENTAGE, IntVar, int),
+    "ai_buttonless_burst_turns": Item("aiButtonlessBurstTurns", NONNEGATIVE, IntVar, int),
+    "ai_spam_close_window": Item("aiSpamCloseWindow", NONNEGATIVE, IntVar, int),
     "ai_api_url": Item("aiApiUrl", STRING, StringVar, str),
     "ai_api_key": Item("aiApiKey", STRING, StringVar, str),
     "ai_model": Item("aiModel", STRING, StringVar, str),

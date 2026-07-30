@@ -237,7 +237,7 @@ XP_IDLE_BONUS = 2
 XP_MOOD_CHANGE = 1
 
 # Burst durations (in turns, assuming ~3-5s per turn)
-BUTTONLESS_BURST_TURNS = 25  # ~90 seconds
+BUTTONLESS_BURST_TURNS = 15  # ~45 seconds (configurable via ai_buttonless_burst_turns)
 
 # Custom caption duration (in turns)
 CUSTOM_CAPTION_TURNS = 10
@@ -268,9 +268,9 @@ class BehaviorStats:
 
     @property
     def is_spam_closing(self) -> bool:
-        """True if 5+ closes in the last 10 seconds."""
+        """True if 5+ closes in the configured window (default: 5 seconds)."""
         now = time.time()
-        recent = [t for t in self.close_times if now - t < 10]
+        recent = [t for t in self.close_times if now - t < 5]
         return len(recent) >= 5
 
     @property
@@ -2137,7 +2137,9 @@ You will receive screenshot analysis results. Use them to:
                     pass
 
                 case "start_buttonless_burst":
-                    duration = params.get("duration_turns", BUTTONLESS_BURST_TURNS)
+                    # Use config value for duration, fall back to hardcoded default
+                    config_turns = getattr(self.settings, "ai_buttonless_burst_turns", BUTTONLESS_BURST_TURNS)
+                    duration = params.get("duration_turns", config_turns)
                     self._active_bursts["buttonless"] = duration
                     self.settings.buttonless = True
                     self.settings.clickthrough_enabled = True  # Prevent clicks from closing popups
@@ -2266,7 +2268,11 @@ You will receive screenshot analysis results. Use them to:
             self.add_xp(xp_per_turn, "time")
 
             # Check behavior bonuses
-            if self.behavior.is_spam_closing:
+            # Spam close detection: use configurable window
+            spam_window = getattr(self.settings, "ai_spam_close_window", 5)
+            now = time.time()
+            recent = [t for t in self.behavior.close_times if now - t < spam_window]
+            if len(recent) >= 5:
                 self.add_xp(XP_SPAM_CLOSE_BONUS, "spam close")
                 # Spam closing → enable moving popups + TTS tease
                 current_level = max(1, min(self.state.corruption_level, self.max_corruption_level))
@@ -2287,8 +2293,9 @@ You will receive screenshot analysis results. Use them to:
                 # Auto-trigger buttonless burst on spam close (configurable chance, independent of AI)
                 if "buttonless" not in self._active_bursts:
                     burst_chance = getattr(self.settings, "ai_buttonless_burst_chance", 25)
+                    burst_turns = getattr(self.settings, "ai_buttonless_burst_turns", BUTTONLESS_BURST_TURNS)
                     if random.randint(1, 100) <= burst_chance:
-                        self._active_bursts["buttonless"] = BUTTONLESS_BURST_TURNS
+                        self._active_bursts["buttonless"] = burst_turns
                         self.settings.buttonless = True
                         self.settings.clickthrough_enabled = True
                         self.settings.timeout_enabled = True
