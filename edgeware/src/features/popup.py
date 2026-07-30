@@ -282,6 +282,9 @@ class Popup(Toplevel):
     def click(self) -> None:
         if self.settings.clickthrough_enabled:
             return  # Can't close while clickthrough is active
+        # Don't count timeout/autofade closures as spam closes
+        if self.state.ai_controller and not self.settings.timeout_enabled:
+            self.state.ai_controller.behavior.close_times.append(time.time())
         self.clicks_to_close -= 1
         if self.clicks_to_close <= 0:
             if self.state.alt_held:
