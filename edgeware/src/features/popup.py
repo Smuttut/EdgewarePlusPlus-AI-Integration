@@ -280,6 +280,8 @@ class Popup(Toplevel):
                 mitosis_popup(self.root, self.settings, self.pack, self.state)
 
     def click(self) -> None:
+        if self.settings.clickthrough_enabled:
+            return  # Can't close while clickthrough is active
         self.clicks_to_close -= 1
         if self.clicks_to_close <= 0:
             if self.state.alt_held:
