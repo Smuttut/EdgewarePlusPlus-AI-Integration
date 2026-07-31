@@ -68,6 +68,9 @@ class State:
     # AI controller reference (set by main_edgeware)
     ai_controller: Any = None
 
+    # XP tracking for corruption advancement
+    corruption_xp: int = 0
+
     keyboard_process: multiprocessing.Process | None = None
     alt_held = False
 
@@ -92,4 +95,5 @@ class State:
     def close_all_popups(self) -> None:
         """Close all open popups."""
         for popup in self.popups.copy():
-            popup.close()
+            if hasattr(popup, "close"):
+                popup.close()
