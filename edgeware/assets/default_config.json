@@ -126,6 +126,7 @@
   "aiXpTimePerTurn": 50,
   "aiButtonlessBurstChance": 25,
   "aiButtonlessBurstTurns": 15,
+  "aiButtonlessBurstsPerLevel": 1,
   "aiSpamCloseWindow": 5,
   "aiApiUrl": "http://127.0.0.1:8080/v1/chat/completions",
   "aiApiKey": "",

@@ -773,6 +773,7 @@ class AIController:
 
         # Burst state tracking
         self._active_bursts: dict[str, int] = {}  # burst_type -> remaining_turns
+        self._burst_counts: dict[int, int] = {}  # corruption_level -> number of bursts fired
 
         # Custom captions
         self._custom_captions: deque[tuple[str, int]] = deque(maxlen=5)  # (caption_text, expires_turn)
@@ -2294,11 +2295,17 @@ You will receive screenshot analysis results. Use them to:
                 if "buttonless" not in self._active_bursts:
                     burst_chance = getattr(self.settings, "ai_buttonless_burst_chance", 25)
                     burst_turns = getattr(self.settings, "ai_buttonless_burst_turns", BUTTONLESS_BURST_TURNS)
-                    if random.randint(1, 100) <= burst_chance:
-                        self._active_bursts["buttonless"] = burst_turns
-                        self.settings.buttonless = True
-                        self.settings.clickthrough_enabled = True
-                        self.settings.timeout_enabled = True
+                    max_per_level = getattr(self.settings, "ai_buttonless_bursts_per_level", 1)
+                    current_level = self.state.corruption_level
+                    current_count = self._burst_counts.get(current_level, 0)
+                    # -1 = unlimited, otherwise check count vs cap
+                    if max_per_level == -1 or current_count < max_per_level:
+                        if random.randint(1, 100) <= burst_chance:
+                            self._active_bursts["buttonless"] = burst_turns
+                            self._burst_counts[current_level] = current_count + 1
+                            self.settings.buttonless = True
+                            self.settings.clickthrough_enabled = True
+                            self.settings.timeout_enabled = True
                         self.settings.moving_chance = min(10, max(5, floor["movingChance"]))
                         logging.info(f"Buttonless burst auto-triggered! ({burst_chance}% chance, {BUTTONLESS_BURST_TURNS} turns)")
                         if self.settings.ai_tts_enabled:

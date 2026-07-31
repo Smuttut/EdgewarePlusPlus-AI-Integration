@@ -112,6 +112,7 @@ class AICorruptionTab(ScrollFrame):
 
         _make_int_entry(burst_section, "Auto-trigger chance on spam close (%):", vars.ai_buttonless_burst_chance, hint="(default: 25)", enabled_var=vars.ai_enabled)
         _make_int_entry(burst_section, "Burst duration (turns):", vars.ai_buttonless_burst_turns, hint="(default: 15, ~45s)", enabled_var=vars.ai_enabled)
+        _make_int_entry(burst_section, "Max bursts per level:", vars.ai_buttonless_bursts_per_level, hint="(default: 1, -1 = unlimited)", enabled_var=vars.ai_enabled)
         _make_int_entry(burst_section, "Spam close window (seconds):", vars.ai_spam_close_window, hint="(default: 5, 5 closes to trigger)", enabled_var=vars.ai_enabled)
 
         # --- JSON Import/Export ---
@@ -154,6 +155,7 @@ class AICorruptionTab(ScrollFrame):
         "aiXpTimePerTurn",
         "aiButtonlessBurstChance",
         "aiButtonlessBurstTurns",
+        "aiButtonlessBurstsPerLevel",
         "aiSpamCloseWindow",
     ]
 
@@ -180,6 +182,7 @@ class AICorruptionTab(ScrollFrame):
         "aiXpTimePerTurn": 50,
         "aiButtonlessBurstChance": 25,
         "aiButtonlessBurstTurns": 15,
+        "aiButtonlessBurstsPerLevel": 1,
         "aiSpamCloseWindow": 5,
     }
 
@@ -207,6 +210,7 @@ class AICorruptionTab(ScrollFrame):
         "aiXpTimePerTurn": "ai_xp_time_per_turn",
         "aiButtonlessBurstChance": "ai_buttonless_burst_chance",
         "aiButtonlessBurstTurns": "ai_buttonless_burst_turns",
+        "aiButtonlessBurstsPerLevel": "ai_buttonless_bursts_per_level",
         "aiSpamCloseWindow": "ai_spam_close_window",
     }
 
