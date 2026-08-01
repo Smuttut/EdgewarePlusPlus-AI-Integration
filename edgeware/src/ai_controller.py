@@ -1214,11 +1214,13 @@ Match descriptors to what the user set:
                 self.settings.clickthrough_enabled = False  # Restore clickability
                 self.settings.timeout_enabled = False
                 self.settings.moving_chance = 0
-                # Close all popups
-                self.state.close_all_popups()
+                # Close all popups — skip recording close times to avoid false spam XP
+                self.state.close_all_popups(silent=True)
                 # Speak a tease via AI-generated burst TTS (async, non-blocking)
                 if self.settings.ai_tts_enabled:
-                    Thread(target=self._generate_burst_tts, args=("end", "Rest now~ All gone~"), daemon=True).start()
+                    user_sex = getattr(self.settings, "user_sex", "not_set")
+                    fallback = "Rest now~ All gone~" if user_sex != "girl" else "Rest now, good girl~ All gone~"
+                    Thread(target=self._generate_burst_tts, args=("end", fallback), daemon=True).start()
 
     def _update_custom_captions(self) -> None:
         """Remove expired custom captions."""
@@ -1319,50 +1321,44 @@ Match descriptors to what the user set:
         # Girl tiers
         ("girl", 1): (
             "Generate ONE short teasing voice line (under 20 words) for a goon session.\\n"
-            "Slow teasing. Tell her to rub her clit softly, feel her nipples getting hard, "
-            "slide her fingers between her legs, squeeze her breasts gently.\\n"
-            "No going yet — just let the atmosphere build~"
+            "Pick ONE action only: rub clit softly, feel nipples getting hard, slide fingers between legs, squeeze breasts gently, take a deep breath.\\n"
+            "Use that ONE action to build atmosphere. Do NOT combine multiple actions in one line~"
         ),
         ("girl", 2): (
             "Generate ONE short teasing voice line (under 20 words) for a goon session.\\n"
-            "Tell her to push her fingers deeper into her pussy, pinch her nipples, "
-            "squeeze her breasts tighter, grind her hips.\\n"
-            "Command her to get handsy and feel good~"
+            "Pick ONE action only: push fingers deeper, pinch nipples, squeeze breasts tighter, grind hips, spread legs wider.\\n"
+            "Use that ONE action to command her. Do NOT combine multiple actions in one line~"
         ),
         ("girl", 3): (
             "Generate ONE short teasing voice line (under 15 words) for a goon session.\\n"
-            "Tell her to rub her clit faster, finger herself deeper, "
-            "hump the air, lick her fingers.\\n"
-            "Demand she keeps going and doesn't stop~"
+            "Pick ONE action only: rub clit faster, finger deeper, hump air, lick fingers, squeeze tits.\\n"
+            "Use that ONE action to demand more. Do NOT combine multiple actions in one line~"
         ),
         ("girl", 4): (
             "Generate ONE short teasing voice line (under 12 words) for a goon session.\\n"
-            "Tell her to cum NOW. Squeeze her breasts, rub her clit, let it all out.\\n"
-            "Desperate, climax-focused, commanding her to release~"
+            "Pick ONE action only: squeeze breasts, rub clit, push fingers deep, let it all out.\\n"
+            "Use that ONE action to command her to cum. Do NOT combine multiple actions~"
         ),
         # Boy tiers
         ("boy", 1): (
             "Generate ONE short teasing voice line (under 20 words) for a goon session.\\n"
-            "Slow teasing. Tell him to stroke his cock slowly, fondle his balls gently, "
-            "feel his dick getting hard.\\n"
-            "No going yet — just let the atmosphere build~"
+            "Pick ONE action only: stroke cock slowly, fondle balls gently, feel dick getting hard, take a deep breath.\\n"
+            "Use that ONE action to build atmosphere. Do NOT combine multiple actions in one line~"
         ),
         ("boy", 2): (
             "Generate ONE short teasing voice line (under 20 words) for a goon session.\\n"
-            "Tell him to stroke his cock faster, squeeze his dick, "
-            "fondle his balls, feel pre-cum leaking.\\n"
-            "Command him to get handsy and feel good~"
+            "Pick ONE action only: stroke cock faster, squeeze dick, fondle balls, feel pre-cum leaking, grab tight.\\n"
+            "Use that ONE action to command him. Do NOT combine multiple actions in one line~"
         ),
         ("boy", 3): (
             "Generate ONE short teasing voice line (under 15 words) for a goon session.\\n"
-            "Tell him to jerk it faster, grab his cock, "
-            "hump the air, feel cum building.\\n"
-            "Demand he keeps going and doesn't stop~"
+            "Pick ONE action only: jerk faster, grab cock tight, hump air, feel cum building, squeeze balls.\\n"
+            "Use that ONE action to demand more. Do NOT combine multiple actions in one line~"
         ),
         ("boy", 4): (
             "Generate ONE short teasing voice line (under 12 words) for a goon session.\\n"
-            "Tell him to cum NOW. Squeeze his cock, stroke it fast, let it all out.\\n"
-            "Desperate, climax-focused, commanding him to release~"
+            "Pick ONE action only: squeeze cock, stroke fast, fondle balls, let it all out.\\n"
+            "Use that ONE action to command him to cum. Do NOT combine multiple actions~"
         ),
     }
 
@@ -2378,12 +2374,21 @@ Match descriptors to what the user set:
                     logging.info(f"Spam closing detected → movingChance = {self.settings.moving_chance}%")
                     if self.settings.ai_tts_enabled and not self._moving_speaking:
                         self._moving_speaking = True
-                        moving_lines = [
-                            "Bad boy~ Close them all and they'll just chase you around~",
-                            "You think closing them helps? Now they're following you~",
-                            "Stop clicking~ Now the popups are moving after you~",
-                            "Every time you close one, another one runs at you~",
-                        ]
+                        user_sex = getattr(self.settings, "user_sex", "not_set")
+                        if user_sex == "girl":
+                            moving_lines = [
+                                "Bad girl~ Close them all and they'll just chase you around~",
+                                "You think closing them helps? Now they're following you~",
+                                "Stop clicking~ Now the popups are moving after you~",
+                                "Every time you close one, another one runs at you~",
+                            ]
+                        else:
+                            moving_lines = [
+                                "Bad boy~ Close them all and they'll just chase you around~",
+                                "You think closing them helps? Now they're following you~",
+                                "Stop clicking~ Now the popups are moving after you~",
+                                "Every time you close one, another one runs at you~",
+                            ]
                         self._enqueue_tts(random.choice(moving_lines))
 
                 # Auto-trigger buttonless burst on spam close (configurable chance, independent of AI)

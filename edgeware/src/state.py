@@ -92,8 +92,8 @@ class State:
         self._hibernate_active.value = value
         self._hibernate_active.notify()
 
-    def close_all_popups(self) -> None:
-        """Close all open popups."""
+    def close_all_popups(self, silent: bool = False) -> None:
+        """Close all open popups. If silent=True, skip recording close times."""
         for popup in self.popups.copy():
             if hasattr(popup, "close"):
-                popup.close()
+                popup.close(silent=silent)

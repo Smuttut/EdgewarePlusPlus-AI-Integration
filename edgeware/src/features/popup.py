@@ -301,12 +301,12 @@ class Popup(Toplevel):
         notifier = DesktopNotifierSync(app_name="Edgeware++", app_icon=Icon(self.pack.icon))
         notifier.send(title=self.pack.info.name, message=f"{filename} has been successfully sent to blacklist")
 
-    def close(self) -> None:
+    def close(self, silent: bool = False) -> None:
         self.state.popup_number -= 1
         self.state.popups.remove(self)
         self.try_web_open()
-        # Track close behavior for AI
-        if self.state.ai_controller:
+        # Track close behavior for AI (skip if silent, e.g. burst-end close)
+        if not silent and self.state.ai_controller:
             self.state.ai_controller.record_popup_close()
         self.destroy()
         if self.on_close:
