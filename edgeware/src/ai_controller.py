@@ -1561,7 +1561,8 @@ Match descriptors to what the user set:
 
         # Tier assignment
         tier_num, tier_desc, special_context = self._get_tier(level)
-        tier_prompt = self.TIER_PROMPTS.get(tier_num, self.TIER_PROMPTS[3])
+        sex_key = user_sex if user_sex != "not_set" else "boy"
+        tier_prompt = self.TIER_PROMPTS.get((sex_key, tier_num), self.TIER_PROMPTS[("boy", 3)])
 
         # Special level context
         special_instruction = ""
@@ -1669,7 +1670,8 @@ Match descriptors to what the user set:
 
         # Tier assignment — same logic as forced TTS
         tier_num, tier_desc, special_context = self._get_tier(level)
-        tier_prompt = self.TIER_PROMPTS.get(tier_num, self.TIER_PROMPTS[3])
+        sex_key = user_sex if user_sex != "not_set" else "boy"
+        tier_prompt = self.TIER_PROMPTS.get((sex_key, tier_num), self.TIER_PROMPTS[("boy", 3)])
 
         # Special level context
         special_instruction = ""
