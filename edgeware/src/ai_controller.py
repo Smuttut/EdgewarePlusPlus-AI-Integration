@@ -1443,12 +1443,15 @@ Match descriptors to what the user set:
         elif special_context == "hypno":
             special_instruction = " Tell them they're getting hypnotized — drool and goon!"
 
-        # User descriptors — same as forced TTS
-        user_sex = self.settings.user_sex or "not_set"
-        user_cock_size = self.settings.user_cock_size or "not_set"
-        user_testicle_size = self.settings.user_testicle_size or "not_set"
-        user_breast_size = self.settings.user_breast_size or "not_set"
-        user_nicknames = self.settings.user_nicknames or "good boy"
+        # Descriptors — each has 33% chance to appear (prevents repetitive TTS)
+        descriptors = []
+        if random.random() < 0.33 and user_cock_size != "not_set":
+            descriptors.append(f"cock={user_cock_size}")
+        if random.random() < 0.33 and user_testicle_size != "not_set":
+            descriptors.append(f"testicles={user_testicle_size}")
+        if random.random() < 0.33 and user_breast_size != "not_set":
+            descriptors.append(f"breasts={user_breast_size}")
+        descriptor_line = ", ".join(descriptors) if descriptors else "no specific descriptors"
 
         # Nicknames — only include ~33% of the time (same as forced TTS)
         nickname_line = ""
@@ -1457,10 +1460,13 @@ Match descriptors to what the user set:
             nickname_line = f"Nicknames: {', '.join(nicknames)}\n"
 
         return (
-            f"You are running a masturbation session for the user. Analyze this image and describe what's sexy, straining, or visually striking about it. Be teasing, lewd, and immersive — like you're making the user admire it.\n\n"
-            f"User: sex={user_sex}, cock={user_cock_size}, testicles={user_testicle_size}, breasts={user_breast_size}.\n"
+            f"You are running a masturbation session. The user is looking at images — describe what's sexy in the image, then tell the user how to imagine it applied to THEIR own body and what to do with their hands.\n\n"
+            f"User: sex={user_sex}, {descriptor_line}.\n"
             f"{nickname_line}"
             f"Current tier: {tier_desc}. {tier_instruction}{special_instruction}\n\n"
+            f"Examples:\n"
+            f"- User is girl, image shows big cock: 'Look at that huge cock honey, imagine the taste~ how it would fill you up~'\n"
+            f"- User is boy, image shows girl squeezing breasts: 'Look at those heavy tits~ squeeze your cock and imagine sliding it between those soft warm breasts~'\n\n"
             f'Return ONLY a JSON object like: {{"comment": "Look at those blue breasts~ I bet you\'re leaking just staring at them~", "focus": "blue breasts, teasing"}}'
         )
 
@@ -1484,6 +1490,16 @@ Match descriptors to what the user set:
         user_breast_size = self.settings.user_breast_size or "not_set"
         user_nicknames = self.settings.user_nicknames or "good boy"
         
+        # Descriptors — each has 33% chance to appear (prevents repetitive TTS)
+        descriptors = []
+        if random.random() < 0.33 and user_cock_size != "not_set":
+            descriptors.append(f"cock={user_cock_size}")
+        if random.random() < 0.33 and user_testicle_size != "not_set":
+            descriptors.append(f"testicles={user_testicle_size}")
+        if random.random() < 0.33 and user_breast_size != "not_set":
+            descriptors.append(f"breasts={user_breast_size}")
+        descriptor_line = ", ".join(descriptors) if descriptors else "no specific descriptors"
+
         # Nicknames
         nicknames = [n.strip() for n in user_nicknames.split(",") if n.strip()]
         nickname_line = ""
@@ -1517,7 +1533,7 @@ Match descriptors to what the user set:
         return (
             f"You are {char_name}, controlling a masturbation session.\n"
             f"{char_persona}\n\n"
-            f"User: sex={user_sex}, cock={user_cock_size}, testicles={user_testicle_size}, breasts={user_breast_size}.\n"
+            f"User: sex={user_sex}, {descriptor_line}.\n"
             f"{nickname_line}"
             f"Current state: corruption level {level}/{max_level}, {popup_count} popups open.\n"
             f"Intensity: {tier_desc}{special_instruction}\n\n"
@@ -1609,6 +1625,16 @@ Match descriptors to what the user set:
         elif special_context == "hypno":
             special_instruction = "\nThis is a HYPNO level — tell them they're getting hypnotized and drooling!"
 
+        # Descriptors — each has 33% chance to appear (prevents repetitive TTS)
+        descriptors = []
+        if random.random() < 0.33 and user_cock_size != "not_set":
+            descriptors.append(f"cock={user_cock_size}")
+        if random.random() < 0.33 and user_testicle_size != "not_set":
+            descriptors.append(f"testicles={user_testicle_size}")
+        if random.random() < 0.33 and user_breast_size != "not_set":
+            descriptors.append(f"breasts={user_breast_size}")
+        descriptor_line = ", ".join(descriptors) if descriptors else "no specific descriptors"
+
         # Nicknames — only include ~33% of the time
         nickname_line = ""
         if nicknames and random.random() < 0.33:
@@ -1619,7 +1645,7 @@ Match descriptors to what the user set:
         return (
             f"You are {char_name}, controlling a masturbation session.\n"
             f"{char_persona}\n\n"
-            f"User: sex={user_sex}, cock={user_cock_size}, testicles={user_testicle_size}, breasts={user_breast_size}.\n"
+            f"User: sex={user_sex}, {descriptor_line}.\n"
             f"{nickname_line}"
             f"Current state: corruption level {level}/{max_level}, {popup_count} popups open.\n"
             f"Intensity: {tier_desc}{special_instruction}\n\n"
