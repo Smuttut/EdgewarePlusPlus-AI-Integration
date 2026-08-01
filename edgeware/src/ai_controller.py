@@ -801,6 +801,7 @@ class AIController:
         # Burst state tracking
         self._active_bursts: dict[str, int] = {}  # burst_type -> remaining_turns
         self._burst_counts: dict[int, int] = {}  # corruption_level -> number of bursts fired
+        self._burst_cooldown = 0  # turns remaining before next burst can trigger
 
         # Custom captions
         self._custom_captions: deque[tuple[str, int]] = deque(maxlen=5)  # (caption_text, expires_turn)
@@ -1216,6 +1217,8 @@ Match descriptors to what the user set:
                 self.settings.moving_chance = 0
                 # Close all popups — skip recording close times to avoid false spam XP
                 self.state.close_all_popups(silent=True)
+                # Reset cooldown so a new burst can trigger after spam resumes
+                self._burst_cooldown = 0
                 # Speak a tease via AI-generated burst TTS (async, non-blocking)
                 if self.settings.ai_tts_enabled:
                     user_sex = getattr(self.settings, "user_sex", "not_set")
@@ -2359,6 +2362,10 @@ Match descriptors to what the user set:
             xp_per_turn = getattr(self.settings, "ai_xp_time_per_turn", 50) / 100.0
             self.add_xp(xp_per_turn, "time")
 
+            # Decrement burst cooldown
+            if self._burst_cooldown > 0:
+                self._burst_cooldown -= 1
+
             # Check behavior bonuses
             # Spam close detection: use configurable window
             spam_window = getattr(self.settings, "ai_spam_close_window", 5)
@@ -2392,7 +2399,7 @@ Match descriptors to what the user set:
                         self._enqueue_tts(random.choice(moving_lines))
 
                 # Auto-trigger buttonless burst on spam close (configurable chance, independent of AI)
-                if "buttonless" not in self._active_bursts:
+                if "buttonless" not in self._active_bursts and self._burst_cooldown <= 0:
                     burst_chance = getattr(self.settings, "ai_buttonless_burst_chance", 25)
                     burst_turns = getattr(self.settings, "ai_buttonless_burst_turns", BUTTONLESS_BURST_TURNS)
                     max_per_level = getattr(self.settings, "ai_buttonless_bursts_per_level", 1)
@@ -2406,11 +2413,11 @@ Match descriptors to what the user set:
                             self.settings.buttonless = True
                             self.settings.clickthrough_enabled = True
                             self.settings.timeout_enabled = True
+                            self._burst_cooldown = 10  # 10 turn cooldown before next burst
+                            logging.info(f"Buttonless burst auto-triggered! ({burst_chance}% chance, {burst_turns} turns)")
+                            if self.settings.ai_tts_enabled:
+                                Thread(target=self._generate_burst_tts, args=("start", "Now the buttons are gone~"), daemon=True).start()
                         self.settings.moving_chance = min(10, max(5, floor["movingChance"]))
-                        logging.info(f"Buttonless burst auto-triggered! ({burst_chance}% chance, {BUTTONLESS_BURST_TURNS} turns)")
-                        if self.settings.ai_tts_enabled:
-                            # Speak a tease via AI-generated burst TTS (async, non-blocking)
-                            Thread(target=self._generate_burst_tts, args=("start", "Now the buttons are gone~"), daemon=True).start()
 
             # Forced View: auto-trigger based on frequency setting
             self._forced_view_turns_since_last += 1
