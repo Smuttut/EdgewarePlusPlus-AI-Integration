@@ -1314,27 +1314,55 @@ Match descriptors to what the user set:
 
     # ---- Forced TTS ----
 
-    # TTS prompt templates by corruption tier (4 tiers)
+    # TTS prompt templates by corruption tier (4 tiers) — gender-specific
     TIER_PROMPTS = {
-        1: (
+        # Girl tiers
+        ("girl", 1): (
             "Generate ONE short teasing voice line (under 20 words) for a goon session.\\n"
-            "Slow teasing and building anticipation. Whisper about popups building, tell them to get ready and admire the images.\\n"
-            "No touching yet — just let the atmosphere build~"
+            "Slow teasing. Tell her to rub her clit softly, feel her nipples getting hard, "
+            "slide her fingers between her legs, squeeze her breasts gently.\\n"
+            "No going yet — just let the atmosphere build~"
         ),
-        2: (
+        ("girl", 2): (
             "Generate ONE short teasing voice line (under 20 words) for a goon session.\\n"
-            "Tell them to start touching themselves. Grab themselves, stroke gently, feel the heat building.\\n"
-            "Command them to get handsy and feel good~"
+            "Tell her to push her fingers deeper into her pussy, pinch her nipples, "
+            "squeeze her breasts tighter, grind her hips.\\n"
+            "Command her to get handsy and feel good~"
         ),
-        3: (
+        ("girl", 3): (
             "Generate ONE short teasing voice line (under 15 words) for a goon session.\\n"
-            "Stroke faster, don't hold back. Tell them they're getting close, leaking, building up pressure.\\n"
-            "Demand they keep going and don't stop~"
+            "Tell her to rub her clit faster, finger herself deeper, "
+            "hump the air, lick her fingers.\\n"
+            "Demand she keeps going and doesn't stop~"
         ),
-        4: (
+        ("girl", 4): (
             "Generate ONE short teasing voice line (under 12 words) for a goon session.\\n"
-            "Tell them to cum NOW. Blow their load, let it all out, finish right now.\\n"
-            "Desperate, climax-focused, commanding them to release~"
+            "Tell her to cum NOW. Squeeze her breasts, rub her clit, let it all out.\\n"
+            "Desperate, climax-focused, commanding her to release~"
+        ),
+        # Boy tiers
+        ("boy", 1): (
+            "Generate ONE short teasing voice line (under 20 words) for a goon session.\\n"
+            "Slow teasing. Tell him to stroke his cock slowly, fondle his balls gently, "
+            "feel his dick getting hard.\\n"
+            "No going yet — just let the atmosphere build~"
+        ),
+        ("boy", 2): (
+            "Generate ONE short teasing voice line (under 20 words) for a goon session.\\n"
+            "Tell him to stroke his cock faster, squeeze his dick, "
+            "fondle his balls, feel pre-cum leaking.\\n"
+            "Command him to get handsy and feel good~"
+        ),
+        ("boy", 3): (
+            "Generate ONE short teasing voice line (under 15 words) for a goon session.\\n"
+            "Tell him to jerk it faster, grab his cock, "
+            "hump the air, feel cum building.\\n"
+            "Demand he keeps going and doesn't stop~"
+        ),
+        ("boy", 4): (
+            "Generate ONE short teasing voice line (under 12 words) for a goon session.\\n"
+            "Tell him to cum NOW. Squeeze his cock, stroke it fast, let it all out.\\n"
+            "Desperate, climax-focused, commanding him to release~"
         ),
     }
 
@@ -1389,15 +1417,26 @@ Match descriptors to what the user set:
         """
         tier_num, tier_desc, special_context = self._get_tier(level)
 
-        # Tier-specific intensity instructions
-        tier_instructions = {
-            1: "Be gentle and playful — describe what catches your eye first.",
-            2: "Be more forward — tell the user to start touching while they look.",
-            3: "Be intense and demanding — describe what they're feeling, tell them to stroke faster.",
-            4: "Command them to cum — describe the image as the final push.",
-        }
-        tier_instruction = tier_instructions.get(tier_num, tier_instructions[3])
+        # User descriptors — same as forced TTS
+        user_sex = self.settings.user_sex or "not_set"
+        user_cock_size = self.settings.user_cock_size or "not_set"
+        user_testicle_size = self.settings.user_testicle_size or "not_set"
+        user_breast_size = self.settings.user_breast_size or "not_set"
+        user_nicknames = self.settings.user_nicknames or "good boy"
 
+        # Tier-specific intensity instructions — gender-specific
+        tier_instructions = {
+            ("girl", 1): "Be gentle and playful — tell her to rub her clit softly, feel her nipples getting hard, admire the images.",
+            ("girl", 2): "Be more forward — tell her to push her fingers deeper, pinch her nipples, squeeze her breasts.",
+            ("girl", 3): "Be intense and demanding — tell her to finger herself faster, grind her hips, feel her pussy getting wet.",
+            ("girl", 4): "Command her to cum — tell her to squeeze her breasts, rub her clit, let it all out.",
+            ("boy", 1): "Be gentle and playful — tell him to stroke his cock slowly, fondle his balls, admire the images.",
+            ("boy", 2): "Be more forward — tell him to stroke his cock faster, squeeze his dick, feel pre-cum leaking.",
+            ("boy", 3): "Be intense and demanding — tell him to jerk it faster, grab his cock, feel cum building.",
+            ("boy", 4): "Command him to cum — tell him to squeeze his cock, stroke it fast, let it all out.",
+        }
+        sex_key = user_sex if user_sex != "not_set" else "boy"
+        tier_instruction = tier_instructions.get((sex_key, tier_num), tier_instructions[("boy", 3)])
         # Special level context
         special_instruction = ""
         if special_context == "denial":
