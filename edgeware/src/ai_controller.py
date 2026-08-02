@@ -2501,18 +2501,8 @@ Match descriptors to what the user set:
             # Forced TTS — generates AI line every N turns
             self._check_forced_tts()
 
-            # ─── Main AI call: only when level config is pending ───
-            current_level = max(1, min(self.state.corruption_level, self.max_corruption_level))
-            if current_level not in self._configured_levels:
-                # Level config not ready yet — call AI to generate it or wait
-                actions = self.call_ai()
-                if actions:
-                    logging.info(f"AI turn {self.turn_count}: {len(actions)} actions (level config pending)")
-                    root.after(0, lambda: self.execute_actions(actions))
-            else:
-                # Level configured — skip main AI call, just let popups roll
-                # (TTS handled by forced TTS, forced view, and level-up calls)
-                pass
+            # ─── Main AI call: skipped — level config handled by async _generate_level_config() ───\n                # Forced TTS and forced view handle personality/voice lines independently
+                # Level config is generated once per level by _generate_level_config() async thread
 
             # Detect mood changes and log
             current_moods = set(self.pack.active_moods) if self.pack.active_moods else set()
