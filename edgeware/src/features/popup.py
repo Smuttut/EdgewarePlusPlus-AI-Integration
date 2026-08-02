@@ -147,7 +147,10 @@ class Popup(Toplevel):
     def try_clickthrough(self) -> None:
         if self.settings.clickthrough_enabled:
             if not hasattr(self, "player"):
-                self.wait_visibility()
+                try:
+                    self.wait_visibility()
+                except TclError:
+                    pass  # Popup was closed before becoming visible
             set_clickthrough(self)
 
     def try_denial_filter(self, mpv: bool) -> ImageFilter.Filter | str:
