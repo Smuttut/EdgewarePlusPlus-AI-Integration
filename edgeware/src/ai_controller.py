@@ -1422,6 +1422,7 @@ Match descriptors to what the user set:
         user_testicle_size = self.settings.user_testicle_size or "not_set"
         user_breast_size = self.settings.user_breast_size or "not_set"
         user_nicknames = self.settings.user_nicknames or "good boy"
+        user_description = self.settings.ai_user_description or ""
 
         # Tier-specific intensity instructions — gender-specific
         tier_instructions = {
@@ -1459,9 +1460,15 @@ Match descriptors to what the user set:
         if nicknames and random.random() < 0.33:
             nickname_line = f"Nicknames: {', '.join(nicknames)}\n"
 
+        # About user — inject if set
+        about_user_line = ""
+        if user_description.strip():
+            about_user_line = f"About user: {user_description.strip()}\n"
+
         return (
             f"You are running a masturbation session. The user is looking at images — describe what's sexy in the image, then tell the user how to imagine it applied to THEIR own body and what to do with their hands.\n\n"
             f"User: sex={user_sex}, {descriptor_line}.\n"
+            f"{about_user_line}"
             f"{nickname_line}"
             f"Current tier: {tier_desc}. {tier_instruction}{special_instruction}\n\n"
             f"Examples:\n"
@@ -1489,6 +1496,7 @@ Match descriptors to what the user set:
         user_testicle_size = self.settings.user_testicle_size or "not_set"
         user_breast_size = self.settings.user_breast_size or "not_set"
         user_nicknames = self.settings.user_nicknames or "good boy"
+        user_description = self.settings.ai_user_description or ""
         
         # Descriptors — each has 33% chance to appear (prevents repetitive TTS)
         descriptors = []
@@ -1505,6 +1513,11 @@ Match descriptors to what the user set:
         nickname_line = ""
         if nicknames and random.random() < 0.33:
             nickname_line = f"Nicknames: {', '.join(nicknames)}\n"
+
+        # About user — inject if set
+        about_user_line = ""
+        if user_description.strip():
+            about_user_line = f"About user: {user_description.strip()}\n"
         
         # Tier assignment
         tier_num, tier_desc, special_context = self._get_tier(level)
@@ -1534,6 +1547,7 @@ Match descriptors to what the user set:
             f"You are {char_name}, controlling a masturbation session.\n"
             f"{char_persona}\n\n"
             f"User: sex={user_sex}, {descriptor_line}.\n"
+            f"{about_user_line}"
             f"{nickname_line}"
             f"Current state: corruption level {level}/{max_level}, {popup_count} popups open.\n"
             f"Intensity: {tier_desc}{special_instruction}\n\n"
@@ -1609,6 +1623,7 @@ Match descriptors to what the user set:
         user_testicle_size = self.settings.user_testicle_size or "not_set"
         user_breast_size = self.settings.user_breast_size or "not_set"
         user_nicknames = self.settings.user_nicknames or "good boy"
+        user_description = self.settings.ai_user_description or ""
 
         # Nicknames as list
         nicknames = [n.strip() for n in user_nicknames.split(",") if n.strip()]
@@ -1640,12 +1655,18 @@ Match descriptors to what the user set:
         if nicknames and random.random() < 0.33:
             nickname_line = f"Nicknames: {', '.join(nicknames)}\n"
 
+        # About user — inject if set
+        about_user_line = ""
+        if user_description.strip():
+            about_user_line = f"About user: {user_description.strip()}\n"
+
         max_level = getattr(self, 'max_corruption_level', 12) or 12
 
         return (
             f"You are {char_name}, controlling a masturbation session.\n"
             f"{char_persona}\n\n"
             f"User: sex={user_sex}, {descriptor_line}.\n"
+            f"{about_user_line}"
             f"{nickname_line}"
             f"Current state: corruption level {level}/{max_level}, {popup_count} popups open.\n"
             f"Intensity: {tier_desc}{special_instruction}\n\n"
