@@ -802,6 +802,7 @@ class AIController:
         self._active_bursts: dict[str, int] = {}  # burst_type -> remaining_turns
         self._burst_counts: dict[int, int] = {}  # corruption_level -> number of bursts fired
         self._burst_cooldown = 0  # turns remaining before next burst can trigger
+        self._spam_cooldown = 0  # turns remaining after burst end to ignore spam closes
 
         # Custom captions
         self._custom_captions: deque[tuple[str, int]] = deque(maxlen=5)  # (caption_text, expires_turn)
@@ -1217,12 +1218,14 @@ Match descriptors to what the user set:
                 self.settings.moving_chance = 0
                 # Close all popups — skip recording close times to avoid false spam XP
                 self.state.close_all_popups(silent=True)
+                # Set spam cooldown so rapid closes after burst don't trigger another burst
+                self._spam_cooldown = 8
                 # Reset cooldown so a new burst can trigger after spam resumes
                 self._burst_cooldown = 0
                 # Speak a tease via AI-generated burst TTS (async, non-blocking)
                 if self.settings.ai_tts_enabled:
                     user_sex = getattr(self.settings, "user_sex", "not_set")
-                    fallback = "Rest now~ All gone~" if user_sex != "girl" else "Rest now, good girl~ All gone~"
+                    fallback = "Buttons are back~ Close them all now, baby~" if user_sex == "girl" else "Buttons are back~ Close them all now~"
                     Thread(target=self._generate_burst_tts, args=("end", fallback), daemon=True).start()
 
     def _update_custom_captions(self) -> None:
@@ -1539,8 +1542,9 @@ Match descriptors to what the user set:
             )
         else:
             phase_instruction = (
-                "The buttonless burst is over and you're closing all the popups. "
-                "Tease them that they got a taste — but more is coming."
+                "The buttonless burst is over — all popups are being closed. "
+                "Tell the user the buttons are back and they can close the popups now. "
+                "Make it clear and direct, like 'Buttons are back~ Close them all now, baby~'"
             )
         
         return (
@@ -1606,6 +1610,113 @@ Match descriptors to what the user set:
         except Exception as e:
             logging.debug(f"Burst TTS API failed ({phase}): {e}")
             self._enqueue_tts(fallback_line)
+    
+    def _generate_spam_tts(self) -> None:
+        """Make a lightweight text-only API call to generate a spam-close TTS tease."""
+        api_url = self.settings.ai_api_url
+        api_key = self.settings.ai_api_key
+        model = self.settings.ai_model
+        
+        level = self.state.corruption_level
+        popup_count = self.state.popup_number
+        
+        # Character card info
+        card = self.character_card
+        char_name = card.name or "AI"
+        char_persona = card.personality or ""
+        
+        # User descriptors
+        user_sex = self.settings.user_sex or "not_set"
+        user_cock_size = self.settings.user_cock_size or "not_set"
+        user_testicle_size = self.settings.user_testicle_size or "not_set"
+        user_breast_size = self.settings.user_breast_size or "not_set"
+        user_nicknames = self.settings.user_nicknames or "good boy"
+        user_description = self.settings.ai_user_description or ""
+        
+        # Descriptors — each has 33% chance to appear
+        descriptors = []
+        if random.random() < 0.33 and user_cock_size != "not_set":
+            descriptors.append(f"cock={user_cock_size}")
+        if random.random() < 0.33 and user_testicle_size != "not_set":
+            descriptors.append(f"testicles={user_testicle_size}")
+        if random.random() < 0.33 and user_breast_size != "not_set":
+            descriptors.append(f"breasts={user_breast_size}")
+        descriptor_line = ", ".join(descriptors) if descriptors else "no specific descriptors"
+        
+        # Nicknames
+        nicknames = [n.strip() for n in user_nicknames.split(",") if n.strip()]
+        nickname_line = ""
+        if nicknames and random.random() < 0.33:
+            nickname_line = f"Nicknames: {', '.join(nicknames)}\n"
+        
+        # About user
+        about_user_line = ""
+        if user_description.strip():
+            about_user_line = f"About user: {user_description.strip()}\n"
+        
+        # Tier assignment
+        tier_num, tier_desc, special_context = self._get_tier(level)
+        
+        # Special level context
+        special_instruction = ""
+        if special_context == "denial":
+            special_instruction = "\nThis is a DENIAL level — remind them they can't cum yet!"
+        elif special_context == "hypno":
+            special_instruction = "\nThis is a HYPNO level — tell them they're hypnotized and drooling!"
+        
+        max_level = getattr(self, 'max_corruption_level', 12) or 12
+        
+        fallback = "Stop closing them so fast, you'll miss the good stuff~"
+        
+        messages = [
+            {"role": "system", "content": (
+                f"You are {char_name}, controlling a masturbation session.\n"
+                f"{char_persona}\n\n"
+                f"User: sex={user_sex}, {descriptor_line}.\n"
+                f"{about_user_line}"
+                f"{nickname_line}"
+                f"Current state: corruption level {level}/{max_level}, {popup_count} popups open.\n"
+                f"Intensity: {tier_desc}{special_instruction}\n\n"
+                f"The user is spam-closing popups rapidly. Tease them that the popups are now moving after them.\n\n"
+                f"Speak TO the user about THEIR body, not yours.\n"
+                f"Return ONLY a JSON object with a 'text' field containing a short, lewd teasing line (max 15 words).\n"
+                f'Example: {{"text": "Close them all and they will chase you~"}}'
+            )},
+            {"role": "user", "content": "Generate a teasing line:"},
+        ]
+        
+        # Wait for main AI turn lock to release (up to 3 seconds)
+        deadline = time.time() + 3
+        while time.time() < deadline:
+            if not self._ai_turn_lock.locked():
+                break
+            time.sleep(0.1)
+        
+        try:
+            data = json.dumps({
+                "model": model,
+                "messages": messages,
+                "temperature": 0.7,
+                "max_tokens": 100,
+                "response_format": {"type": "json_object"},
+                "chat_template_kwargs": {"enable_thinking": False},
+            }).encode("utf-8")
+            
+            headers = {"Content-Type": "application/json"}
+            if api_key:
+                headers["Authorization"] = f"Bearer {api_key}"
+            
+            req = urllib.request.Request(api_url, data=data, headers=headers)
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                result = json.loads(resp.read().decode("utf-8"))
+                content = result["choices"][0]["message"]["content"]
+                parsed = json.loads(content)
+                line = parsed.get("text", fallback)
+                self._enqueue_tts(line)
+                logging.info(f"Spam close TTS: {line}")
+        except Exception as e:
+            logging.debug(f"Spam TTS API failed: {e}")
+            self._enqueue_tts(fallback)
     
     def _build_forced_tts_prompt(self) -> str:
         """Build a focused prompt for forced TTS line generation."""
@@ -2413,37 +2524,31 @@ Match descriptors to what the user set:
             if self._burst_cooldown > 0:
                 self._burst_cooldown -= 1
 
+            # Decrement spam cooldown (after burst ends, ignore spam closes for 8 turns)
+            if self._spam_cooldown > 0:
+                self._spam_cooldown -= 1
+
             # Check behavior bonuses
             # Spam close detection: use configurable window
             spam_window = getattr(self.settings, "ai_spam_close_window", 5)
             now = time.time()
             recent = [t for t in self.behavior.close_times if now - t < spam_window]
             if len(recent) >= 5:
-                self.add_xp(XP_SPAM_CLOSE_BONUS, "spam close")
+                # Skip spam detection during cooldown after burst ends
+                if self._spam_cooldown > 0:
+                    pass
+                else:
+                    self.add_xp(XP_SPAM_CLOSE_BONUS, "spam close")
                 # Spam closing → enable moving popups + TTS tease
                 current_level = max(1, min(self.state.corruption_level, self.max_corruption_level))
                 floor = self.corruption_floors[current_level]
                 if self.settings.moving_chance < 5:
                     self.settings.moving_chance = min(10, max(5, floor["movingChance"]))
                     logging.info(f"Spam closing detected → movingChance = {self.settings.moving_chance}%")
+                    # TTS tease via AI prompt (async, non-blocking)
                     if self.settings.ai_tts_enabled and not self._moving_speaking:
                         self._moving_speaking = True
-                        user_sex = getattr(self.settings, "user_sex", "not_set")
-                        if user_sex == "girl":
-                            moving_lines = [
-                                "Bad girl~ Close them all and they'll just chase you around~",
-                                "You think closing them helps? Now they're following you~",
-                                "Stop clicking~ Now the popups are moving after you~",
-                                "Every time you close one, another one runs at you~",
-                            ]
-                        else:
-                            moving_lines = [
-                                "Bad boy~ Close them all and they'll just chase you around~",
-                                "You think closing them helps? Now they're following you~",
-                                "Stop clicking~ Now the popups are moving after you~",
-                                "Every time you close one, another one runs at you~",
-                            ]
-                        self._enqueue_tts(random.choice(moving_lines))
+                        Thread(target=self._generate_spam_tts, daemon=True).start()
 
                 # Auto-trigger buttonless burst on spam close (configurable chance, independent of AI)
                 if "buttonless" not in self._active_bursts and self._burst_cooldown <= 0:
