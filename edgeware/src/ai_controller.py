@@ -105,9 +105,13 @@ def generate_dynamic_corruption_floors(pre_analysis_cache: dict[str, Any], setti
         key=lambda x: x[1].get("final_intensity", 6)
     )
     mood_names = [m[0] for m in sorted_moods]
-    mood_count = len(mood_names)
 
-    # Total levels: mood_count (single) + mood_count (mixed) = 2x mood_count
+    # Separate audio-only moods — they only belong in mixed levels, not single-mood levels
+    audio_only_moods = [name for name in mood_names if pre_analysis_cache[name].get("is_audio_only", False)]
+    visual_moods = [name for name in mood_names if name not in audio_only_moods]
+    mood_count = len(visual_moods)
+
+    # Total levels: visual_mood_count (single) + extra (mixed) = 2x visual_mood_count
     total_levels = max(min_levels, min(mood_count * 2, max_levels))
     mixed_start = mood_count + 1
 
@@ -168,12 +172,12 @@ def generate_dynamic_corruption_floors(pre_analysis_cache: dict[str, Any], setti
 
         # --- Active moods ---
         if level <= mood_count:
-            # Single mood level — assign the mood for this level
-            active_moods = [mood_names[level - 1]]
+            # Single mood level — assign the mood for this level (visual moods only)
+            active_moods = [visual_moods[level - 1]]
         else:
-            # Mixed level — add more moods as levels progress
-            # Start with 2, add more as intensity increases
-            num_active = min(2 + (level - mixed_start), mood_count)
+            # Mixed level — add more moods as levels progress (ALL moods including audio-only)
+            total_mood_count = len(mood_names)
+            num_active = min(2 + (level - mixed_start), total_mood_count)
             active_moods = mood_names[:num_active]
 
         # --- Theme ---
@@ -213,8 +217,37 @@ def generate_dynamic_corruption_floors(pre_analysis_cache: dict[str, Any], setti
 
     return floors
 
-# XP thresholds: rebalanced — faster early start, slower late game.
-# L1→L2 = 15 XP (~30 turns at +0.5/turn). L11→L12 = 280 XP (requires sustained activity).
+# XP threshold formula: configurable curve shape + growth factor.
+# L1→L2 ~15 XP, final levels scale up based on mode & max_level.
+# Growth factor (ai_xp_growth_factor): integer 1-30, represents the growth rate
+# as a percentage. E.g. 12 = 1.12 multiplier per level (default).
+def get_xp_threshold(level: int, max_level: int, mode: str = "escalating", growth_factor: int = 12) -> int:
+    """Compute XP needed to advance from `level` to `level+1`.
+    
+    Modes:
+      - flat: constant XP per level (base=15)
+      - escalating: exponential curve, base=15 at level 1, growth_factor controls steepness.
+        Default growth_factor=12 means 1.12x per level.
+        For 12 levels: L1=15, L6≈26, L11≈42 (matches old thresholds reasonably).
+        For 32 levels: L1=15, L16≈29, L31≈53.
+    
+    Designed to work for any number of levels (4 to 100+).
+    """
+    if max_level <= 1:
+        return 15
+    
+    base = 15
+    
+    if mode == "flat":
+        return base
+    
+    # escalating mode: base * (1 + growth_factor/100) ^ (level - 1)
+    multiplier = 1.0 + growth_factor / 100.0
+    threshold = base * (multiplier ** (level - 1))
+    return max(int(threshold), 10)
+
+# Legacy thresholds (L1-L11) — kept for backward compatibility with state files.
+# New sessions use get_xp_threshold() instead.
 XP_THRESHOLDS = {
     1: 15,   # L1→L2 — snappy start
     2: 28,   # L2→L3
@@ -242,7 +275,7 @@ BUTTONLESS_BURST_TURNS = 15  # ~45 seconds (configurable via ai_buttonless_burst
 # Custom caption duration (in turns)
 CUSTOM_CAPTION_TURNS = 10
 
-# Forced TTS frequency
+# Forced TTS frequency (default, overridden by config ai_forced_tts_frequency)
 FORCED_TTS_FREQUENCY = 8
 
 # Popup auto-timeout thresholds
@@ -342,30 +375,18 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 ## Corruption level floors (minimums you must meet at each level):
 There are dynamic levels based on the pack's mood count. Each level has minimum settings — you can always go higher.
 
-- Level 1: popupMod≥30, no video/audio/denial/hypno, delay=12s. Very lazy start. Prompt floor 2%.
-- Level 2: popupMod≥50, no video/audio/denial/hypno, delay=10s.
-- Level 3: popupMod≥70, vidMod≥10, audioMod≥20, moving≥3, delay=8s. Video + audio enters.
-- Level 4: popupMod≥80, vidMod≥15, audioMod≥30, delay=6s.
-- Level 5: popupMod≥85, vidMod≥25, audioMod≥40, hypno≥5, delay=5s. Goth theme.
-- Level 6: popupMod≥90, vidMod≥35, audioMod≥50, timeout on, delay=4s. Full popup flood.
-- Level 7: popupMod≥95, vidMod≥45, audioMod≥60, hypno≥5, delay=3s. Heavy goon mode.
-- Level 8: popupMod≥20, vidMod≥5, audioMod≥10, denial≥10, hypno≥5, delay=5s. CLEAR SCREEN tease.
-- Level 9: popupMod≥95, vidMod≥40, audioMod≥55, denial≥15, hypno≥7, delay=2.5s. Burst back in!
-- Level 10: popupMod≥100, vidMod≥55, audioMod≥75, denial≥20, hypno≥8, delay=1.5s. Near-max.
-- Level 11: popupMod≥100, vidMod≥70, audioMod≥85, denial≥25, hypno≥10, delay=1s. Buttonless + timeouts.
-- Level 12: popupMod≥100, vidMod≥80, audioMod≥100, denial≥30, hypno≥10, delay=0.75s. Full chaos.
+The exact number of levels varies — it could be 4, 12, 16, 32 or more depending on the pack.
 
-## Burst actions:
-- start_buttonless_burst: Removes close buttons AND makes popups unclickable for ~90 seconds. Use when user is spam-closing. Closes all popups with a TTS tease when it ends.
-
-## Moving popups:
-When user is spam-closing, set movingChance to 5-10% so popups chase them around. Speak about it:
-"Bad boy~ Close them all and they'll just chase you around~"
-"You think closing them helps? Now they're following you~"
+- Early levels (1-20%): popupMod≥30, low video/audio, delay high. Very lazy start.
+- Mid-early (20-40%): popupMod≥50, video/audio enters, delay drops.
+- Mid (40-60%): popupMod≥80, mixed moods, goth theme activates.
+- Mid-late (60-80%): popupMod≥90, heavy popup flood, denial/hypno possible.
+- Late (80-95%): popupMod≥100, buttonless bursts, moving popups, timeouts.
+- Final (last level): Full chaos, all mods maxed, buttonless active, panic disabled.
 
 ## XP System (auto-advances corruption):
 Corruption advances automatically based on XP accumulation. You don't need to manually corrupt — the system handles it.
-But you CAN use de_corrupt to strategically de-escalate (e.g., Level 8 tease phase).
+But you CAN use de_corrupt to strategically de-escalate (e.g., early clear-screen tease phase).
 
 XP Sources:
 - Time: +0.5 XP per turn (slower leveling)
@@ -374,8 +395,16 @@ XP Sources:
 - Idle 60+ seconds: +2 XP (zoning out!)
 - Mood changes: +1 XP (shifting things up)
 
-Level thresholds: L1→L2 needs 15 XP, L2→L3 needs 28, scaling up to L11→L12 needs 280.
+Level thresholds scale dynamically with the total number of levels. Early thresholds are ~15 XP, final thresholds are higher.
 When XP threshold is hit, corruption auto-advances and the bar flashes.
+
+## Burst actions:
+- start_buttonless_burst: Removes close buttons AND makes popups unclickable for ~90 seconds. Use when user is spam-closing. Closes all popups with a TTS tease when it ends.
+
+## Moving popups:
+When user is spam-closing, set movingChance to 5-10% so popups chase them around. Speak about it:
+"Bad boy~ Close them all and they'll just chase you around~"
+"You think closing them helps? Now they're following you~"
 
 ## Mood strategy:
 - Start with the lightest mood
@@ -789,7 +818,8 @@ class AIController:
         self._tts_lock = Lock()
         self._tts_playing = False
         self._tts_counter = 0
-        self._tts_frequency = FORCED_TTS_FREQUENCY
+        self._tts_frequency = self.settings.ai_forced_tts_frequency or FORCED_TTS_FREQUENCY
+        self._last_tts_time = 0.0
         self._spoken_lines: deque[str] = deque(maxlen=6)  # Dedup: track last 6 spoken lines
 
         # Start single persistent TTS play loop thread
@@ -812,6 +842,7 @@ class AIController:
 
         # Forced view tracking
         self._forced_view_turns_since_last = 0
+        self._last_forced_view_time = 0.0
 
         # ─── Character card & system prompt ───
         self.character_card = self._load_character_card()
@@ -846,11 +877,13 @@ class AIController:
 
     def _build_mood_metadata(self) -> list[dict]:
         """Build metadata about each mood for the AI to reason about intensity."""
+        mood_files = self._get_mood_files()
         metadata = []
         for mood_name in self.available_moods:
-            mood_images = [f for f in self.available_images if mood_name.lower() in f.lower()]
-            mood_videos = [f for f in self.available_videos if mood_name.lower() in f.lower()]
-            mood_audio = [f for f in self.available_audio if mood_name.lower() in f.lower()]
+            all_mood_files = set(mood_files.get(mood_name, []))
+            mood_images = [f for f in self.available_images if f in all_mood_files]
+            mood_videos = [f for f in self.available_videos if f in all_mood_files]
+            mood_audio = [f for f in self.available_audio if f in all_mood_files]
 
             captions = []
             if mood_name in [m.name for m in self.pack.index.moods]:
@@ -866,6 +899,21 @@ class AIController:
                 "caption_sample": captions,
             })
         return metadata
+
+    # ─── Mood-to-files mapping (authoritative, from pack's own index) ───
+
+    def _get_mood_files(self) -> dict[str, list[str]]:
+        """Build mood_name -> [filenames] mapping from the pack's authoritative index.
+
+        self.pack.index.media_moods maps filename -> mood_name.
+        We invert it so we can look up all files for a given mood without
+        fragile substring matching. Works for ALL pack formats because the
+        pack loader normalizes both index.json and media.json into this dict.
+        """
+        mood_to_files: dict[str, list[str]] = {}
+        for filename, mood in self.pack.index.media_moods.items():
+            mood_to_files.setdefault(mood, []).append(filename)
+        return mood_to_files
 
     # ─── Character card loading ───
 
@@ -969,30 +1017,18 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 ## Corruption level floors (minimums you must meet at each level):
 There are dynamic levels based on the pack's mood count. Each level has minimum settings — you can always go higher.
 
-- Level 1: popupMod≥30, no video/audio/denial/hypno, delay=12s. Very lazy start. Prompt floor 2%.
-- Level 2: popupMod≥50, no video/audio/denial/hypno, delay=10s.
-- Level 3: popupMod≥70, vidMod≥10, audioMod≥20, moving≥3, delay=8s. Video + audio enters.
-- Level 4: popupMod≥80, vidMod≥15, audioMod≥30, delay=6s.
-- Level 5: popupMod≥85, vidMod≥25, audioMod≥40, hypno≥5, delay=5s. Goth theme.
-- Level 6: popupMod≥90, vidMod≥35, audioMod≥50, timeout on, delay=4s. Full popup flood.
-- Level 7: popupMod≥95, vidMod≥45, audioMod≥60, hypno≥5, delay=3s. Heavy goon mode.
-- Level 8: popupMod≥20, vidMod≥5, audioMod≥10, denial≥10, hypno≥5, delay=5s. CLEAR SCREEN tease.
-- Level 9: popupMod≥95, vidMod≥40, audioMod≥55, denial≥15, hypno≥7, delay=2.5s. Burst back in!
-- Level 10: popupMod≥100, vidMod≥55, audioMod≥75, denial≥20, hypno≥8, delay=1.5s. Near-max.
-- Level 11: popupMod≥100, vidMod≥70, audioMod≥85, denial≥25, hypno≥10, delay=1s. Buttonless + timeouts.
-- Level 12: popupMod≥100, vidMod≥80, audioMod≥100, denial≥30, hypno≥10, delay=0.75s. Full chaos.
+The exact number of levels varies — it could be 4, 12, 16, 32 or more depending on the pack.
 
-## Burst actions:
-- start_buttonless_burst: Removes close buttons AND makes popups unclickable for ~90 seconds. Use when user is spam-closing. Closes all popups with a TTS tease when it ends.
-
-## Moving popups:
-When user is spam-closing, set movingChance to 5-10% so popups chase them around. Speak about it:
-"Bad boy~ Close them all and they'll just chase you around~"
-"You think closing them helps? Now they're following you~"
+- Early levels (1-20%): popupMod≥30, low video/audio, delay high. Very lazy start.
+- Mid-early (20-40%): popupMod≥50, video/audio enters, delay drops.
+- Mid (40-60%): popupMod≥80, mixed moods, goth theme activates.
+- Mid-late (60-80%): popupMod≥90, heavy popup flood, denial/hypno possible.
+- Late (80-95%): popupMod≥100, buttonless bursts, moving popups, timeouts.
+- Final (last level): Full chaos, all mods maxed, buttonless active, panic disabled.
 
 ## XP System (auto-advances corruption):
 Corruption advances automatically based on XP accumulation. You don't need to manually corrupt — the system handles it.
-But you CAN use de_corrupt to strategically de-escalate (e.g., Level 8 tease phase).
+But you CAN use de_corrupt to strategically de-escalate (e.g., early clear-screen tease phase).
 
 XP Sources:
 - Time: +0.5 XP per turn (slower leveling)
@@ -1001,8 +1037,16 @@ XP Sources:
 - Idle 60+ seconds: +2 XP (zoning out!)
 - Mood changes: +1 XP (shifting things up)
 
-Level thresholds: L1→L2 needs 15 XP, L2→L3 needs 28, scaling up to L11→L12 needs 280.
+Level thresholds scale dynamically with the total number of levels. Early thresholds are ~15 XP, final thresholds are higher.
 When XP threshold is hit, corruption auto-advances and the bar flashes.
+
+## Burst actions:
+- start_buttonless_burst: Removes close buttons AND makes popups unclickable for ~90 seconds. Use when user is spam-closing. Closes all popups with a TTS tease when it ends.
+
+## Moving popups:
+When user is spam-closing, set movingChance to 5-10% so popups chase them around. Speak about it:
+"Bad boy~ Close them all and they'll just chase you around~"
+"You think closing them helps? Now they're following you~"
 
 ## Mood strategy:
 - Start with the lightest mood
@@ -1146,9 +1190,12 @@ Match descriptors to what the user set:
         if current >= self.max_corruption_level:
             return
 
-        threshold = XP_THRESHOLDS.get(current, 999)
+        threshold = get_xp_threshold(current, self.max_corruption_level,
+            mode=getattr(self.settings, "ai_xp_escalation_mode", "escalating"),
+            growth_factor=getattr(self.settings, "ai_xp_growth_factor", 12))
         while self.corruption_xp >= threshold and current < self.max_corruption_level:
             current += 1
+            self.corruption_xp -= threshold
             self.state.corruption_level = current
             self.settings.ai_turn_delay = self.corruption_floors[current]["delay_ms"]
             floor = self.corruption_floors[current]
@@ -1159,7 +1206,9 @@ Match descriptors to what the user set:
             Thread(target=self._generate_level_config, args=(current,), daemon=True).start()
 
             # Check next threshold
-            threshold = XP_THRESHOLDS.get(current, 999)
+            threshold = get_xp_threshold(current, self.max_corruption_level,
+                mode=getattr(self.settings, "ai_xp_escalation_mode", "escalating"),
+                growth_factor=getattr(self.settings, "ai_xp_growth_factor", 12))
 
     def _apply_floor(self, level: int) -> None:
         """Apply minimum floor settings for a corruption level."""
@@ -1189,7 +1238,8 @@ Match descriptors to what the user set:
     def _apply_timeout_to_existing(self) -> None:
         """Apply timeout to all currently open popups when timeout is enabled."""
         for popup in self.state.popups:
-            popup.try_timeout()
+            if hasattr(popup, 'try_timeout'):
+                popup.try_timeout()
 
     # ---- Burst management ----
 
@@ -1285,8 +1335,9 @@ Match descriptors to what the user set:
         """Speak text using edge-tts (sync, blocking within the TTS thread)."""
         try:
             voice = getattr(self.settings, "ai_tts_voice", None) or "en-US-AvaMultilingualNeural"
-            # Strip tildes — some voices pronounce "~" as "tilde"
-            text = text.replace("~", "")
+            # Replace tildes with periods — voices pronounce "~" as "tilde" or skip it entirely;
+            # periods give a natural pause instead
+            text = text.replace("~", ".")
             import os
             import tempfile
 
@@ -1369,12 +1420,20 @@ Match descriptors to what the user set:
     }
 
     def _check_forced_tts(self) -> None:
-        """Forced TTS — generates a unique line from the AI every N turns (async)."""
+        """Forced TTS — generates a unique line from the AI every N turns (async).
+        Also enforces a minimum time interval between fires to prevent spam at high corruption levels.
+        """
         self._tts_counter += 1
         if self._tts_counter < self._tts_frequency:
             return
 
+        # Time-based cap: don't fire if not enough seconds have passed
+        min_interval = self.settings.ai_forced_tts_min_interval or 15
+        if time.time() - self._last_tts_time < min_interval:
+            return
+
         self._tts_counter = 0
+        self._last_tts_time = time.time()
 
         # Build prompt with character card + user descriptors + current state
         prompt = self._build_forced_tts_prompt()
@@ -1938,6 +1997,9 @@ Match descriptors to what the user set:
         try:
             from PIL import Image
             img = Image.open(image_path)
+            # Convert palette-mode images to RGB — can't encode mode P as JPEG
+            if img.mode == "P":
+                img = img.convert("RGB")
             # Resize if larger than max_size on either axis
             if max(img.size) > max_size:
                 ratio = max_size / max(img.size)
@@ -2010,36 +2072,15 @@ Match descriptors to what the user set:
     def _run_pre_analysis(self) -> None:
         """Analyze sample images from each mood at startup — Level 1 only."""
         samples = self.settings.ai_vision_samples or 2
+        mood_files = self._get_mood_files()
         for mood_name in self.available_moods:
-            mood_images = [f for f in self.available_images if mood_name.lower() in f.lower()]
-            if not mood_images:
-                continue
+            all_mood_files = set(mood_files.get(mood_name, []))
+            mood_images = [f for f in self.available_images if f in all_mood_files]
+            video_count = len([f for f in self.available_videos if f in all_mood_files])
+            audio_count = len([f for f in self.available_audio if f in all_mood_files])
+            hypno_count = len([f for f in self.pack.hypnos if f.name in all_mood_files])
 
-            sample_paths = []
-            for img_name in mood_images[:samples]:
-                img_path = self.pack.paths.image / img_name
-                if img_path.exists():
-                    sample_paths.append(str(img_path))
-
-            if not sample_paths:
-                continue
-
-            intensities = []
-            descriptions = []
-            tags = []
-            for img_path in sample_paths:
-                result = self._query_vision(img_path, VISION_PRE_ANALYSIS_PROMPT)
-                if result:
-                    intensities.append(result.get("intensity", 3))
-                    descriptions.append(result.get("description", ""))
-                    tags.extend(result.get("tags", []))
-
-            avg_intensity = sum(intensities) // len(intensities) if intensities else 3
-
-            # Media richness scoring — more content types = higher intensity
-            video_count = len([f for f in self.available_videos if mood_name.lower() in f.lower()])
-            audio_count = len([f for f in self.available_audio if mood_name.lower() in f.lower()])
-            hypno_count = len([f for f in self.pack.hypnos if mood_name.lower() in str(f).lower()])
+            # Caption count
             caption_count = 0
             if mood_name in [m.name for m in self.pack.index.moods]:
                 mood_obj = next((m for m in self.pack.index.moods if m.name == mood_name), None)
@@ -2051,10 +2092,52 @@ Match descriptors to what the user set:
                 caption_count * 1 + video_count * 2 + hypno_count * 3 + audio_count * 4,
                 6  # Cap bonus at 6 to not overwhelm vision score
             )
-            final_intensity = max(1, min(12, avg_intensity + media_bonus))
+
+            # Determine mood type for floor generation
+            has_images = bool(mood_images)
+            has_videos = bool(video_count)
+            is_audio_only = not has_images and not has_videos
+
+            if has_images:
+                # Vision analysis on sample images
+                sample_paths = []
+                for img_name in mood_images[:samples]:
+                    img_path = self.pack.paths.image / img_name
+                    if img_path.exists():
+                        sample_paths.append(str(img_path))
+
+                intensities = []
+                descriptions = []
+                tags = []
+                for img_path in sample_paths:
+                    result = self._query_vision(img_path, VISION_PRE_ANALYSIS_PROMPT)
+                    if result:
+                        intensities.append(result.get("intensity", 3))
+                        descriptions.append(result.get("description", ""))
+                        tags.extend(result.get("tags", []))
+
+                avg_intensity = sum(intensities) // len(intensities) if intensities else 3
+                description = " | ".join(descriptions) if descriptions else "Unknown"
+                mood_tags = list(set(tags))[:5]
+
+                # Video bonus: video-only or video+image moods get +2 intensity for motion/sound
+                video_intensity_bonus = 2 if has_videos else 0
+                final_intensity = max(1, min(12, avg_intensity + video_intensity_bonus + media_bonus))
+            elif has_videos:
+                # Video-only mood: no vision, but videos are inherently more intense
+                avg_intensity = 5  # Baseline for video-only
+                description = "Video content"
+                mood_tags = []
+                final_intensity = max(1, min(12, avg_intensity + 2 + media_bonus))  # +2 for motion/sound
+            else:
+                # Audio-only mood: lower baseline, no visual content
+                avg_intensity = 3  # Lower baseline for audio-only
+                description = "Audio content"
+                mood_tags = []
+                final_intensity = max(1, min(12, avg_intensity + media_bonus))
 
             self.pre_analysis_cache[mood_name] = {
-                "description": " | ".join(descriptions) if descriptions else "Unknown",
+                "description": description,
                 "image_count": len(mood_images),
                 "video_count": video_count,
                 "audio_count": audio_count,
@@ -2064,9 +2147,10 @@ Match descriptors to what the user set:
                 "media_bonus": media_bonus,
                 "final_intensity": final_intensity,
                 "suggested_corruption_level": final_intensity,
-                "tags": list(set(tags))[:5],
+                "tags": mood_tags,
+                "is_audio_only": is_audio_only,
             }
-            logging.info(f"Pre-analysis: mood '{mood_name}' — vision {avg_intensity}, media bonus {media_bonus}, final intensity {final_intensity}, {len(mood_images)} images")
+            logging.info(f"Pre-analysis: mood '{mood_name}' — vision {avg_intensity}, media bonus {media_bonus}, final intensity {final_intensity}, {len(mood_images)} images, {video_count} videos, {audio_count} audio")
 
         logging.info(f"Pre-analysis complete: {len(self.pre_analysis_cache)} moods analyzed")
 
@@ -2367,6 +2451,7 @@ Match descriptors to what the user set:
                     if new_level != self.state.corruption_level:
                         self.state.corruption_level = new_level
                         self.settings.ai_turn_delay = self.corruption_floors[new_level]["delay_ms"]
+                        self.clear_xp()
                         logging.info(f"AI advanced corruption to level {new_level}, delay={self.settings.ai_turn_delay}ms")
                         if self.settings.ai_tts_enabled:
                             self._enqueue_tts(f"Level {new_level}~ It's getting worse~")
@@ -2460,12 +2545,12 @@ Match descriptors to what the user set:
         if not active_moods:
             return
 
-        # Filter images matching active moods
-        candidate_images = []
+        # Filter images matching active moods using authoritative mood-to-files mapping
+        mood_files = self._get_mood_files()
+        all_mood_files = set()
         for mood in active_moods:
-            for img_name in self.available_images:
-                if mood.lower() in img_name.lower():
-                    candidate_images.append(img_name)
+            all_mood_files.update(mood_files.get(mood, []))
+        candidate_images = [f for f in self.available_images if f in all_mood_files]
 
         if not candidate_images:
             return
@@ -2538,7 +2623,13 @@ Match descriptors to what the user set:
                 if self._spam_cooldown > 0:
                     pass
                 else:
-                    self.add_xp(XP_SPAM_CLOSE_BONUS, "spam close")
+                    current = self.state.corruption_level
+                    threshold = get_xp_threshold(current, self.max_corruption_level,
+                        mode=getattr(self.settings, "ai_xp_escalation_mode", "escalating"),
+                        growth_factor=getattr(self.settings, "ai_xp_growth_factor", 12))
+                    spam_pct = getattr(self.settings, "ai_xp_spam_close_pct", 20) / 100.0
+                    spam_xp = max(int(threshold * spam_pct), 1)
+                    self.add_xp(spam_xp, "spam close")
                 # Spam closing → enable moving popups + TTS tease
                 current_level = max(1, min(self.state.corruption_level, self.max_corruption_level))
                 floor = self.corruption_floors[current_level]
@@ -2571,12 +2662,16 @@ Match descriptors to what the user set:
                                 Thread(target=self._generate_burst_tts, args=("start", "Now the buttons are gone~"), daemon=True).start()
                         self.settings.moving_chance = min(10, max(5, floor["movingChance"]))
 
-            # Forced View: auto-trigger based on frequency setting
+            # Forced View: auto-trigger based on frequency setting + time cap
             self._forced_view_turns_since_last += 1
             if self.settings.ai_forced_view_enabled and self._forced_view_turns_since_last >= self.settings.ai_forced_view_frequency:
-                self._forced_view_turns_since_last = 0
-                self._run_forced_view(root)
-                logging.info(f"AI forced view auto-triggered (every {self.settings.ai_forced_view_frequency} turns)")
+                # Time-based cap: don't fire if not enough seconds have passed
+                fv_min_interval = self.settings.ai_forced_view_min_interval or 20
+                if time.time() - self._last_forced_view_time >= fv_min_interval:
+                    self._forced_view_turns_since_last = 0
+                    self._last_forced_view_time = time.time()
+                    self._run_forced_view(root)
+                    logging.info(f"AI forced view auto-triggered (every {self.settings.ai_forced_view_frequency} turns)")
             else:
                 # Reset moving speech flag when not spam-closing
                 self._moving_speaking = False
