@@ -1373,49 +1373,72 @@ Match descriptors to what the user set:
 
     # ---- Forced TTS ----
 
-    # TTS prompt templates by corruption tier (4 tiers) — gender-specific
+    # TTS prompt templates by corruption tier (6 tiers) — gender-specific.
+    # Personality-guided: tells the AI what INTENSITY and TONE to use,
+    # not exact actions. The character's personality determines HOW they express it.
+    # Word limits shrink as tiers go up — mirrors urgency (long gentle → short commands).
     TIER_PROMPTS = {
         # Girl tiers
         ("girl", 1): (
-            "Generate ONE short teasing voice line (under 20 words) for a goon session.\\n"
-            "Pick ONE action only: rub clit softly, feel nipples getting hard, slide fingers between legs, squeeze breasts gently, take a deep breath.\\n"
-            "Use that ONE action to build atmosphere. Do NOT combine multiple actions in one line~"
+            "Warm up. Be gentle and atmospheric — softly guide her to start touching.\\n"
+            "Suggested actions: rub clit softly, feel nipples getting hard, slide fingers between legs, squeeze breasts gently.\\n"
+            "Pick ONE action. Build atmosphere. Max 20 words."
         ),
         ("girl", 2): (
-            "Generate ONE short teasing voice line (under 20 words) for a goon session.\\n"
-            "Pick ONE action only: push fingers deeper, pinch nipples, squeeze breasts tighter, grind hips, spread legs wider.\\n"
-            "Use that ONE action to command her. Do NOT combine multiple actions in one line~"
+            "Start touching. Be more forward — gently command her to go further.\\n"
+            "Suggested actions: push fingers deeper, pinch nipples, squeeze breasts tighter, grind hips, spread legs wider.\\n"
+            "Pick ONE action. Guide her. Max 20 words."
         ),
         ("girl", 3): (
-            "Generate ONE short teasing voice line (under 15 words) for a goon session.\\n"
-            "Pick ONE action only: rub clit faster, finger deeper, hump air, lick fingers, squeeze tits.\\n"
-            "Use that ONE action to demand more. Do NOT combine multiple actions in one line~"
+            "Getting serious. Be firmer and more direct — no more whispering.\\n"
+            "Suggested actions: rub clit faster, finger deeper, hump air, lick fingers, squeeze tits.\\n"
+            "Pick ONE action. Demand she pick up pace. Max 18 words."
         ),
         ("girl", 4): (
-            "Generate ONE short teasing voice line (under 12 words) for a goon session.\\n"
-            "Pick ONE action only: squeeze breasts, rub clit, push fingers deep, let it all out.\\n"
-            "Use that ONE action to command her to cum. Do NOT combine multiple actions~"
+            "Building pressure. Be urgent and demanding — she should feel the intensity.\\n"
+            "Suggested actions: squeeze breasts, rub clit hard, push fingers deep, feel cum building.\\n"
+            "Pick ONE action. Tell her not to stop. Max 15 words."
+        ),
+        ("girl", 5): (
+            "Holding on. Be intense — make her feel cum is right there but she shouldn't let go yet.\\n"
+            "Suggested actions: squeeze breasts tight, rub clit hard, push fingers deep, feel cum building.\\n"
+            "Pick ONE action. Demand she hold on. Max 12 words."
+        ),
+        ("girl", 6): (
+            "Final level. Command her to cum right now — maximum intensity.\\n"
+            "Suggested actions: squeeze tight, rub hard, let it all out, cum now.\\n"
+            "Pick ONE action. Make her release. Max 10 words."
         ),
         # Boy tiers
         ("boy", 1): (
-            "Generate ONE short teasing voice line (under 20 words) for a goon session.\\n"
-            "Pick ONE action only: stroke cock slowly, fondle balls gently, feel dick getting hard, take a deep breath.\\n"
-            "Use that ONE action to build atmosphere. Do NOT combine multiple actions in one line~"
+            "Warm up. Be gentle and atmospheric — softly guide him to start touching.\\n"
+            "Suggested actions: stroke cock slowly, fondle balls gently, feel dick getting hard, take a deep breath.\\n"
+            "Pick ONE action. Build atmosphere. Max 20 words."
         ),
         ("boy", 2): (
-            "Generate ONE short teasing voice line (under 20 words) for a goon session.\\n"
-            "Pick ONE action only: stroke cock faster, squeeze dick, fondle balls, feel pre-cum leaking, grab tight.\\n"
-            "Use that ONE action to command him. Do NOT combine multiple actions in one line~"
+            "Start touching. Be more forward — gently command him to go further.\\n"
+            "Suggested actions: stroke cock faster, squeeze dick, fondle balls, feel pre-cum leaking, grab tight.\\n"
+            "Pick ONE action. Guide him. Max 20 words."
         ),
         ("boy", 3): (
-            "Generate ONE short teasing voice line (under 15 words) for a goon session.\\n"
-            "Pick ONE action only: jerk faster, grab cock tight, hump air, feel cum building, squeeze balls.\\n"
-            "Use that ONE action to demand more. Do NOT combine multiple actions in one line~"
+            "Getting serious. Be firmer and more direct — no more whispering.\\n"
+            "Suggested actions: jerk faster, grab cock tight, hump air, feel cum building, squeeze balls.\\n"
+            "Pick ONE action. Demand he pick up pace. Max 18 words."
         ),
         ("boy", 4): (
-            "Generate ONE short teasing voice line (under 12 words) for a goon session.\\n"
-            "Pick ONE action only: squeeze cock, stroke fast, fondle balls, let it all out.\\n"
-            "Use that ONE action to command him to cum. Do NOT combine multiple actions~"
+            "Building pressure. Be urgent and demanding — he should feel the intensity.\\n"
+            "Suggested actions: squeeze cock, stroke fast, fondle balls, feel cum building.\\n"
+            "Pick ONE action. Tell him not to stop. Max 15 words."
+        ),
+        ("boy", 5): (
+            "Holding on. Be intense — make him feel cum is right there but he shouldn't let go yet.\\n"
+            "Suggested actions: squeeze cock tight, stroke fast, feel cum building, don't stop.\\n"
+            "Pick ONE action. Demand he hold on. Max 12 words."
+        ),
+        ("boy", 6): (
+            "Final level. Command him to cum right now — maximum intensity.\\n"
+            "Suggested actions: squeeze hard, stroke fast, let it all out, cum now.\\n"
+            "Pick ONE action. Make him release. Max 10 words."
         ),
     }
 
@@ -1444,21 +1467,30 @@ Match descriptors to what the user set:
     def _get_tier(self, level: int) -> tuple[int, str, str]:
         """Return (tier_num, tier_description, special_context) based on corruption level.
 
-        Tier 1: Level 1 only (warm up)
-        Tier 2: Levels 2-3 (start touching)
-        Tier 3: Levels 4 to (max-1) (build pressure)
-        Tier 4: Last level only (climax)
+        6 tiers mapped by progress percentage (0.0 to 1.0 across all levels).
+        Tier 1: First ~15% — warm up, atmospheric
+        Tier 2: ~15-35% — start touching
+        Tier 3: ~35-55% — getting serious, firmer
+        Tier 4: ~55-75% — building pressure, urgent
+        Tier 5: ~75-90% — holding on, denial-adjacent
+        Tier 6: Last level — climax command
         special_context: "" for normal, "denial" or "hypno" for special levels
         """
         max_level = getattr(self, 'max_corruption_level', 12) or 12
-        if level == 1:
-            tier_num, tier_desc = 1, "Early game — subtle tease, warming up"
-        elif level <= 3:
-            tier_num, tier_desc = 2, "Mid-early — start touching, stroke gently"
-        elif level < max_level:
-            tier_num, tier_desc = 3, "Mid-late — faster, demanding, building pressure"
+        progress = (level - 1) / max(max_level - 1, 1)  # 0.0 to 1.0
+
+        if progress < 0.15:
+            tier_num, tier_desc = 1, "Warm up — gentle, atmospheric, build the mood"
+        elif progress < 0.35:
+            tier_num, tier_desc = 2, "Start touching — guide them to go further"
+        elif progress < 0.55:
+            tier_num, tier_desc = 3, "Getting serious — firmer, more direct"
+        elif progress < 0.75:
+            tier_num, tier_desc = 4, "Building pressure — urgent, demanding"
+        elif progress < 0.90:
+            tier_num, tier_desc = 5, "Holding on — intense, denial-adjacent, don't let go"
         else:
-            tier_num, tier_desc = 4, "Final level — cum now, maximum intensity, release"
+            tier_num, tier_desc = 6, "Final level — cum now, maximum intensity, release"
 
         # Check if this is a special level
         special_context = ""
@@ -1486,16 +1518,20 @@ Match descriptors to what the user set:
         user_nicknames = self.settings.user_nicknames or "good boy"
         user_description = self.settings.ai_user_description or ""
 
-        # Tier-specific intensity instructions — gender-specific
+        # Tier-specific intensity instructions — gender-specific (6 tiers)
         tier_instructions = {
             ("girl", 1): "Be gentle and playful — tell her to rub her clit softly, feel her nipples getting hard, admire the images.",
             ("girl", 2): "Be more forward — tell her to push her fingers deeper, pinch her nipples, squeeze her breasts.",
-            ("girl", 3): "Be intense and demanding — tell her to finger herself faster, grind her hips, feel her pussy getting wet.",
-            ("girl", 4): "Command her to cum — tell her to squeeze her breasts, rub her clit, let it all out.",
+            ("girl", 3): "Be firmer — tell her to go faster, no more teasing, get serious.",
+            ("girl", 4): "Be urgent and demanding — tell her to finger herself faster, grind her hips, feel her pussy getting wet.",
+            ("girl", 5): "Be intense — make her feel cum is right there, tell her to hold on.",
+            ("girl", 6): "Command her to cum — tell her to squeeze her breasts, rub her clit, let it all out.",
             ("boy", 1): "Be gentle and playful — tell him to stroke his cock slowly, fondle his balls, admire the images.",
             ("boy", 2): "Be more forward — tell him to stroke his cock faster, squeeze his dick, feel pre-cum leaking.",
-            ("boy", 3): "Be intense and demanding — tell him to jerk it faster, grab his cock, feel cum building.",
-            ("boy", 4): "Command him to cum — tell him to squeeze his cock, stroke it fast, let it all out.",
+            ("boy", 3): "Be firmer — tell him to go faster, no more teasing, get serious.",
+            ("boy", 4): "Be urgent and demanding — tell him to jerk it faster, grab his cock, feel cum building.",
+            ("boy", 5): "Be intense — make him feel cum is right there, tell him to hold on.",
+            ("boy", 6): "Command him to cum — tell him to squeeze his cock, stroke it fast, let it all out.",
         }
         sex_key = user_sex if user_sex != "not_set" else "boy"
         tier_instruction = tier_instructions.get((sex_key, tier_num), tier_instructions[("boy", 3)])
@@ -1551,6 +1587,8 @@ Match descriptors to what the user set:
         card = self.character_card
         char_name = card.name or "AI"
         char_persona = card.personality or ""
+        char_description = card.description or ""
+        char_examples = card.examples or []
         
         # User descriptors
         user_sex = self.settings.user_sex or "not_set"
@@ -1593,6 +1631,19 @@ Match descriptors to what the user set:
         
         max_level = getattr(self, 'max_corruption_level', 12) or 12
         
+        # Character examples as few-shot grounding
+        example_section = ""
+        if char_examples:
+            num_examples = min(len(char_examples), 2)
+            selected = random.sample(char_examples, num_examples)
+            example_lines = []
+            for ex in selected:
+                assistant_part = ex.get("assistant", ex.get("to", ""))
+                if assistant_part:
+                    example_lines.append(f'  You: {assistant_part}')
+            if example_lines:
+                example_section = f"\n## How you speak:\n" + "\n".join(example_lines)
+
         # Phase-specific instructions
         if phase == "start":
             phase_instruction = (
@@ -1603,20 +1654,25 @@ Match descriptors to what the user set:
             phase_instruction = (
                 "The buttonless burst is over — all popups are being closed. "
                 "Tell the user the buttons are back and they can close the popups now. "
-                "Make it clear and direct, like 'Buttons are back~ Close them all now, baby~'"
+                "Make it clear and direct."
             )
         
         return (
+            f"## Your Voice\n"
             f"You are {char_name}, controlling a masturbation session.\n"
-            f"{char_persona}\n\n"
+            f"Personality: {char_persona}\n"
+            f"{f'About you: {char_description}\n' if char_description else ''}"
+            f"{example_section}\n"
+            f"## Current State\n"
+            f"Level: {level}/{max_level} | Popups: {popup_count} | Intensity: {tier_desc}{special_instruction}\n"
             f"User: sex={user_sex}, {descriptor_line}.\n"
             f"{about_user_line}"
             f"{nickname_line}"
-            f"Current state: corruption level {level}/{max_level}, {popup_count} popups open.\n"
-            f"Intensity: {tier_desc}{special_instruction}\n\n"
+            f"## Task\n"
             f"{phase_instruction}\n\n"
             f"Speak TO the user about THEIR body, not yours.\n"
-            f"Return ONLY a JSON object with a 'text' field containing a short, lewd teasing line (max 20 words).\n"
+            f"Let your personality shape HOW you tease — be yourself.\n"
+            f"Return ONLY a JSON object with a 'text' field.\n"
             f'Example: {{"text": "No buttons now~ Just let them fill you up~"}}'
         )
     
@@ -1778,7 +1834,14 @@ Match descriptors to what the user set:
             self._enqueue_tts(fallback)
     
     def _build_forced_tts_prompt(self) -> str:
-        """Build a focused prompt for forced TTS line generation."""
+        """Build a focused prompt for forced TTS line generation.
+        
+        Structure:
+        1. Character identity + personality (primary, weighted heavily)
+        2. Character examples as few-shot grounding (if available)
+        3. Compact state data (minimal, secondary)
+        4. Tier intensity instruction (guides tone, not exact words)
+        """
         level = self.state.corruption_level
         popup_count = self.state.popup_number
 
@@ -1786,6 +1849,8 @@ Match descriptors to what the user set:
         card = self.character_card
         char_name = card.name or "AI"
         char_persona = card.personality or ""
+        char_description = card.description or ""
+        char_examples = card.examples or []
 
         # User descriptors
         user_sex = self.settings.user_sex or "not_set"
@@ -1830,20 +1895,42 @@ Match descriptors to what the user set:
         if user_description.strip():
             about_user_line = f"About user: {user_description.strip()}\n"
 
+        # Character examples as few-shot grounding (1-2 examples max)
+        example_section = ""
+        if char_examples:
+            # Pick 1-2 examples randomly to keep it fresh
+            num_examples = min(len(char_examples), 2)
+            selected = random.sample(char_examples, num_examples)
+            example_lines = []
+            for ex in selected:
+                user_part = ex.get("user", ex.get("from", ""))
+                assistant_part = ex.get("assistant", ex.get("to", ""))
+                if user_part and assistant_part:
+                    example_lines.append(f'  You: {assistant_part}')
+                elif assistant_part:
+                    example_lines.append(f'  You: {assistant_part}')
+            if example_lines:
+                example_section = f"\n## How you speak (examples):\n" + "\n".join(example_lines)
+
         max_level = getattr(self, 'max_corruption_level', 12) or 12
 
         return (
+            f"## Your Voice\n"
             f"You are {char_name}, controlling a masturbation session.\n"
-            f"{char_persona}\n\n"
+            f"Personality: {char_persona}\n"
+            f"{f'About you: {char_description}\n' if char_description else ''}"
+            f"{example_section}\n"
+            f"## Current State\n"
+            f"Level: {level}/{max_level} | Popups: {popup_count} | Intensity: {tier_desc}{special_instruction}\n"
             f"User: sex={user_sex}, {descriptor_line}.\n"
             f"{about_user_line}"
             f"{nickname_line}"
-            f"Current state: corruption level {level}/{max_level}, {popup_count} popups open.\n"
-            f"Intensity: {tier_desc}{special_instruction}\n\n"
+            f"## Task\n"
             f"{tier_prompt}\n\n"
             f"Speak TO the user about THEIR body, not yours.\n"
-            f"Return ONLY a JSON object with a 'text' field containing a short, lewd teasing line (max 20 words).\n"
-            f'Example: {{"text": "Level {level}~ Keep going~"}}'
+            f"Let your personality shape HOW you tease — be yourself.\n"
+            f"Return ONLY a JSON object with a 'text' field.\n"
+            f'Example: {{"text": "Keep going~"}}'
         )
 
     def _generate_forced_tts(self, prompt: str) -> None:
