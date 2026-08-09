@@ -78,7 +78,7 @@ class VideoPlayer(Label):
             self.process = context.Process(target=mpv_subprocess, args=(media, self.winfo_id(), self.properties, overlay))
             self.process.start()
 
-    def close(self) -> None:
+    def close(self, silent: bool = False) -> None:
         if not self.settings.mpv_subprocess:
             close_mpv(self.player)
         else:

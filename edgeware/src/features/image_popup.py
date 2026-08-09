@@ -91,7 +91,7 @@ class ImagePopup(Popup):
     def should_init(self) -> bool:
         return self.media
 
-    def close(self) -> None:
+    def close(self, silent: bool = False) -> None:
         if hasattr(self, "player"):
             self.player.close()
         super().close()
