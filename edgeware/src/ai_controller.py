@@ -2244,6 +2244,9 @@ Match descriptors to what the user set:
         # Regenerate floors with pre-analysis data
         self._regenerate_floors()
 
+        # Reset XP so level 1 starts from zero — pre-analysis popups don't give head start
+        self.clear_xp()
+
         # Reset forced TTS counter so it doesn't fire during pre-analysis
         self._tts_counter = 0
 
