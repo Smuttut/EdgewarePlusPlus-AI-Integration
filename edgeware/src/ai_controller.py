@@ -609,12 +609,20 @@ class AIController:
         elif special_type == "hypno":
             special_context = "\nThis is a HYPNO level — all popups will show hypnotic effects. Make the speak line reference the user getting hypnotized and drooling."
 
+        # Cum override state
+        override_state = self.state.cum_override_state
+        override_msg = ""
+        if override_state == "close":
+            override_msg = f"\nUser state: Close to orgasm — fighting the urge to cum! (Level {level} of {self.max_corruption_level} — that's early if you're not near the end.)"
+        elif override_state == "cumming":
+            override_msg = f"\nUser state: Actively cumming right now! (Level {level} of {self.max_corruption_level}.)"
+
         prompt = (
             f"You are {char_name}, controlling a masturbation session.\n"
             f"{char_persona}\n\n"
             f"The user just reached corruption level {level}/{self.max_corruption_level}.\n\n"
             f"User: sex={user_sex}, cock={user_cock_size}, testicles={user_testicle_size}, breasts={user_breast_size}.\n"
-            f"Nicknames: {user_nicknames}\n\n"
+            f"Nicknames: {user_nicknames}{override_msg}\n\n"
             f"User behavior: close_rate={close_rate}, spam_closing={is_spam}, leaving_popups={is_leaving}, idle={idle_secs}s\n\n"
             f"Mood intensity rankings (lowest to highest):\n{mood_summary}\n"
             f"Floor minimums for level {level}: popupMod≥{floor.get('popupMod', 0)}, "
@@ -1533,6 +1541,13 @@ Match descriptors to what the user set:
             ("boy", 5): "Be intense — make him feel cum is right there, tell him to hold on.",
             ("boy", 6): "Command him to cum — tell him to squeeze his cock, stroke it fast, let it all out.",
         }
+        # Cum override state — boosts intensity if user is close/cumming
+        override_state = self.state.cum_override_state
+        if override_state == "close":
+            tier_num = 5
+        elif override_state == "cumming":
+            tier_num = 6
+
         sex_key = user_sex if user_sex != "not_set" else "boy"
         tier_instruction = tier_instructions.get((sex_key, tier_num), tier_instructions[("boy", 3)])
         # Special level context
@@ -1541,6 +1556,14 @@ Match descriptors to what the user set:
             special_instruction = " Tell them they can't cum yet — they're being denied!"
         elif special_context == "hypno":
             special_instruction = " Tell them they're getting hypnotized — drool and goon!"
+
+        # Override context line
+        max_level = getattr(self, 'max_corruption_level', 12) or 12
+        override_line = ""
+        if override_state == "close":
+            override_line = f"User state: Close to orgasm — fighting the urge to cum! (Level {level} of {max_level} — that's early if you're not near the end.)\n"
+        elif override_state == "cumming":
+            override_line = f"User state: Actively cumming right now! (Level {level} of {max_level}.)\n"
 
         # Descriptors — each has 33% chance to appear (prevents repetitive TTS)
         descriptors = []
@@ -1568,7 +1591,9 @@ Match descriptors to what the user set:
             f"User: sex={user_sex}, {descriptor_line}.\n"
             f"{about_user_line}"
             f"{nickname_line}"
-            f"Current tier: {tier_desc}. {tier_instruction}{special_instruction}\n\n"
+            f"Current tier: {tier_desc}. {tier_instruction}{special_instruction}\n"
+            f"{override_line}"
+            f"Let your personality shape HOW you tease — be yourself.\n\n"
             f"Examples:\n"
             f"- User is girl, image shows big cock: 'Look at that huge cock honey, imagine the taste~ how it would fill you up~'\n"
             f"- User is boy, image shows girl squeezing breasts: 'Look at those heavy tits~ squeeze your cock and imagine sliding it between those soft warm breasts~'\n\n"
@@ -1624,17 +1649,6 @@ Match descriptors to what the user set:
 
         # Cum override state
         override_state = self.state.cum_override_state
-        if override_state == "close":
-            tier_desc = f"{tier_desc} (user is close to orgasm)"
-        elif override_state == "cumming":
-            tier_desc = f"{tier_desc} (user is actively cumming)"
-
-        # Cum override state
-        override_state = self.state.cum_override_state
-        if override_state == "close":
-            tier_desc = f"{tier_desc} (user is close to orgasm)"
-        elif override_state == "cumming":
-            tier_desc = f"{tier_desc} (user is actively cumming)"
         
         # Special level context
         special_instruction = ""
@@ -1804,17 +1818,6 @@ Match descriptors to what the user set:
 
         # Cum override state
         override_state = self.state.cum_override_state
-        if override_state == "close":
-            tier_desc = f"{tier_desc} (user is close to orgasm)"
-        elif override_state == "cumming":
-            tier_desc = f"{tier_desc} (user is actively cumming)"
-
-        # Cum override state
-        override_state = self.state.cum_override_state
-        if override_state == "close":
-            tier_desc = f"{tier_desc} (user is close to orgasm)"
-        elif override_state == "cumming":
-            tier_desc = f"{tier_desc} (user is actively cumming)"
         
         # Special level context
         special_instruction = ""
@@ -1835,9 +1838,12 @@ Match descriptors to what the user set:
                 f"{about_user_line}"
                 f"{nickname_line}"
                 f"Current state: corruption level {level}/{max_level}, {popup_count} popups open.\n"
-                f"Intensity: {tier_desc}{special_instruction}\n\n"
+                f"Intensity: {tier_desc}{special_instruction}\n"
+                f"{f'User state: Close to orgasm — fighting the urge to cum! (Level {level} of {max_level}.)\n' if override_state == 'close' else ''}"
+                f"{f'User state: Actively cumming right now! (Level {level} of {max_level}.)\n' if override_state == 'cumming' else ''}"
                 f"The user is spam-closing popups rapidly. Tease them that the popups are now moving after them.\n\n"
                 f"Speak TO the user about THEIR body, not yours.\n"
+                f"Let your personality shape HOW you tease — be yourself.\n"
                 f"Return ONLY a JSON object with a 'text' field containing a short, lewd teasing line (max 15 words).\n"
                 f'Example: {{"text": "Close them all and they will chase you~"}}'
             )},
@@ -1910,30 +1916,17 @@ Match descriptors to what the user set:
         # Tier assignment
         tier_num, tier_desc, special_context = self._get_tier(level)
 
-        # Cum override state
-        override_state = self.state.cum_override_state
-        if override_state == "close":
-            tier_desc = f"{tier_desc} (user is close to orgasm)"
-        elif override_state == "cumming":
-            tier_desc = f"{tier_desc} (user is actively cumming)"
-
-        # Cum override state
-        override_state = self.state.cum_override_state
-        if override_state == "close":
-            tier_desc = f"{tier_desc} (user is close to orgasm)"
-        elif override_state == "cumming":
-            tier_desc = f"{tier_desc} (user is actively cumming)"
-        sex_key = user_sex if user_sex != "not_set" else "boy"
-        tier_prompt = self.TIER_PROMPTS.get((sex_key, tier_num), self.TIER_PROMPTS[("boy", 3)])
-
         # Cum override state — boosts TTS intensity if user is close/cumming
         override_state = self.state.cum_override_state
+        sex_key = user_sex if user_sex != "not_set" else "boy"
         if override_state == "close":
             tier_prompt = self.TIER_PROMPTS.get((sex_key, 5), self.TIER_PROMPTS[("boy", 5)])
             tier_desc = f"{tier_desc} (user is close to orgasm)"
         elif override_state == "cumming":
             tier_prompt = self.TIER_PROMPTS.get((sex_key, 6), self.TIER_PROMPTS[("boy", 6)])
             tier_desc = f"{tier_desc} (user is actively cumming)"
+        else:
+            tier_prompt = self.TIER_PROMPTS.get((sex_key, tier_num), self.TIER_PROMPTS[("boy", 3)])
 
         # Special level context
         special_instruction = ""
