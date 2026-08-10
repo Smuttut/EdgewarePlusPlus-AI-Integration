@@ -200,6 +200,15 @@ class AIControllerTab(ScrollFrame):
         Label(fv_max_frame, text="(default: 70)").pack(side="left", padx=2)
         set_enabled_when(fv_max_entry, enabled=(vars.ai_forced_view_enabled, True))
 
+        # Forced view min interval (time cap)
+        fv_interval_frame = Frame(fv_section)
+        fv_interval_frame.pack(fill="x", pady=2)
+        Label(fv_interval_frame, text="Min interval (seconds):").pack(side="left", padx=2)
+        fv_interval_entry = Entry(fv_interval_frame, textvariable=vars.ai_forced_view_min_interval, width=8)
+        fv_interval_entry.pack(side="left", padx=2)
+        Label(fv_interval_frame, text="(default: 20, min seconds between forced view fires)").pack(side="left", padx=2)
+        set_enabled_when(fv_interval_entry, enabled=(vars.ai_forced_view_enabled, True))
+
         # TTS section
         tts_section = ConfigSection(self.viewPort, "Text-to-Speech", "The AI can speak commentary via TTS. Uses Microsoft Edge TTS voices — free, no API key needed. Occasional voice lines when moods change, corruption shifts, or something notable happens. Forced TTS speaks every 8 turns as backup (immersive lines, no mood names).")
         tts_section.pack()
@@ -208,6 +217,10 @@ class AIControllerTab(ScrollFrame):
         tts_row.pack()
         tts_toggle = ConfigToggle(tts_row, "Enable TTS Voice", variable=vars.ai_tts_enabled)
         tts_toggle.grid(0, 0)
+
+        # Cum override buttons toggle
+        override_toggle = ConfigToggle(tts_row, "Show Cum Override Buttons", variable=vars.ai_cum_override_enabled)
+        override_toggle.grid(0, 1)
 
         # Voice selector dropdown
         voices_data = []
@@ -337,6 +350,24 @@ class AIControllerTab(ScrollFrame):
         show_all_frame.pack(fill="x", pady=2)
         show_all_check = tk.Checkbutton(show_all_frame, text="Show all languages", variable=show_all_lang_var)
         show_all_check.pack(side="left", padx=2)
+
+        # TTS frequency
+        tts_freq_frame = Frame(tts_section)
+        tts_freq_frame.pack(fill="x", pady=2)
+        Label(tts_freq_frame, text="Forced TTS frequency (turns):").pack(side="left", padx=2)
+        tts_freq_entry = Entry(tts_freq_frame, textvariable=vars.ai_forced_tts_frequency, width=8)
+        tts_freq_entry.pack(side="left", padx=2)
+        Label(tts_freq_frame, text="(default: 8, turns between forced TTS checks)").pack(side="left", padx=2)
+        set_enabled_when(tts_freq_entry, enabled=(vars.ai_tts_enabled, True))
+
+        # TTS min interval (time cap)
+        tts_interval_frame = Frame(tts_section)
+        tts_interval_frame.pack(fill="x", pady=2)
+        Label(tts_interval_frame, text="Min interval (seconds):").pack(side="left", padx=2)
+        tts_interval_entry = Entry(tts_interval_frame, textvariable=vars.ai_forced_tts_min_interval, width=8)
+        tts_interval_entry.pack(side="left", padx=2)
+        Label(tts_interval_frame, text="(default: 15, min seconds between forced TTS fires)").pack(side="left", padx=2)
+        set_enabled_when(tts_interval_entry, enabled=(vars.ai_tts_enabled, True))
 
         # Character Personality section
         char_section = ConfigSection(self.viewPort, "Character Personality", "Choose a character card to shape the AI's personality and tone. Character cards are SillyTavern-compatible (PNG or JSON). Cards are loaded from the global characters directory and persist across packs. Voice is NOT auto-controlled by cards — TTS voice remains independent. Character is locked at session start; no mid-session switching.")

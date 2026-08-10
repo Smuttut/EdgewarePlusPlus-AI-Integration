@@ -237,6 +237,9 @@ CONFIG_ITEMS = {
     "ai_corruption_moving_cap": Item("aiCorruptionMovingCap", PERCENTAGE, IntVar, int),
     "ai_corruption_special_start_offset": Item("aiCorruptionSpecialStartOffset", NONNEGATIVE, IntVar, int),
     "ai_xp_time_per_turn": Item("aiXpTimePerTurn", NONNEGATIVE, IntVar, int),
+    "ai_xp_escalation_mode": Item("aiXpEscalationMode", Schema(Union("flat", "escalating")), StringVar, str),
+    "ai_xp_growth_factor": Item("aiXpGrowthFactor", NONNEGATIVE, IntVar, int),
+    "ai_xp_spam_close_pct": Item("aiXpSpamClosePct", PERCENTAGE, IntVar, int),
     "ai_buttonless_burst_chance": Item("aiButtonlessBurstChance", PERCENTAGE, IntVar, int),
     "ai_buttonless_burst_turns": Item("aiButtonlessBurstTurns", NONNEGATIVE, IntVar, int),
     "ai_buttonless_bursts_per_level": Item("aiButtonlessBurstsPerLevel", Schema(int), IntVar, int),
@@ -260,7 +263,12 @@ CONFIG_ITEMS = {
     "ai_forced_view_duration": Item("aiForcedViewDuration", NONNEGATIVE, IntVar, int),
     "ai_forced_view_min_size": Item("aiForcedViewMinSize", NONNEGATIVE, IntVar, int),
     "ai_forced_view_max_size": Item("aiForcedViewMaxSize", NONNEGATIVE, IntVar, int),
+    "ai_forced_view_min_interval": Item("aiForcedViewMinInterval", NONNEGATIVE, IntVar, int),
+    # AI Forced TTS
+    "ai_forced_tts_frequency": Item("aiForcedTtsFrequency", NONNEGATIVE, IntVar, int),
+    "ai_forced_tts_min_interval": Item("aiForcedTtsMinInterval", NONNEGATIVE, IntVar, int),
     "ai_tts_enabled": Item("aiTtsEnabled", BOOLEAN, BooleanVar, bool),
+    "ai_cum_override_enabled": Item("aiCumOverrideEnabled", BOOLEAN, BooleanVar, True),
     "ai_tts_voice": Item("aiTtsVoice", STRING, StringVar, str),
     "ai_corruption_bar": Item("aiCorruptionBar", BOOLEAN, BooleanVar, bool),
     # AI Character Cards & Session

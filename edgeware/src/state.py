@@ -70,6 +70,7 @@ class State:
 
     # XP tracking for corruption advancement
     corruption_xp: int = 0
+    cum_override_state: str = "normal"  # "normal" | "close" | "cumming"
 
     keyboard_process: multiprocessing.Process | None = None
     alt_held = False

@@ -1621,6 +1621,20 @@ Match descriptors to what the user set:
         
         # Tier assignment
         tier_num, tier_desc, special_context = self._get_tier(level)
+
+        # Cum override state
+        override_state = self.state.cum_override_state
+        if override_state == "close":
+            tier_desc = f"{tier_desc} (user is close to orgasm)"
+        elif override_state == "cumming":
+            tier_desc = f"{tier_desc} (user is actively cumming)"
+
+        # Cum override state
+        override_state = self.state.cum_override_state
+        if override_state == "close":
+            tier_desc = f"{tier_desc} (user is close to orgasm)"
+        elif override_state == "cumming":
+            tier_desc = f"{tier_desc} (user is actively cumming)"
         
         # Special level context
         special_instruction = ""
@@ -1657,6 +1671,20 @@ Match descriptors to what the user set:
                 "Make it clear and direct."
             )
         
+        # Override context for the AI
+        override_line = ""
+        if override_state == "close":
+            override_line = f"User state: Close to orgasm — fighting the urge to cum! (Level {level} of {max_level} — that's early if you're not near the end.)\n"
+        elif override_state == "cumming":
+            override_line = f"User state: Actively cumming right now! (Level {level} of {max_level}.)\n"
+
+        # Override context for the AI
+        override_line = ""
+        if override_state == "close":
+            override_line = f"User state: Close to orgasm — fighting the urge to cum! (Level {level} of {max_level} — that's early if you're not near the end.)\n"
+        elif override_state == "cumming":
+            override_line = f"User state: Actively cumming right now! (Level {level} of {max_level}.)\n"
+
         return (
             f"## Your Voice\n"
             f"You are {char_name}, controlling a masturbation session.\n"
@@ -1665,6 +1693,8 @@ Match descriptors to what the user set:
             f"{example_section}\n"
             f"## Current State\n"
             f"Level: {level}/{max_level} | Popups: {popup_count} | Intensity: {tier_desc}{special_instruction}\n"
+            f"{override_line}"
+            f"{override_line}"
             f"User: sex={user_sex}, {descriptor_line}.\n"
             f"{about_user_line}"
             f"{nickname_line}"
@@ -1771,6 +1801,20 @@ Match descriptors to what the user set:
         
         # Tier assignment
         tier_num, tier_desc, special_context = self._get_tier(level)
+
+        # Cum override state
+        override_state = self.state.cum_override_state
+        if override_state == "close":
+            tier_desc = f"{tier_desc} (user is close to orgasm)"
+        elif override_state == "cumming":
+            tier_desc = f"{tier_desc} (user is actively cumming)"
+
+        # Cum override state
+        override_state = self.state.cum_override_state
+        if override_state == "close":
+            tier_desc = f"{tier_desc} (user is close to orgasm)"
+        elif override_state == "cumming":
+            tier_desc = f"{tier_desc} (user is actively cumming)"
         
         # Special level context
         special_instruction = ""
@@ -1865,8 +1909,31 @@ Match descriptors to what the user set:
 
         # Tier assignment
         tier_num, tier_desc, special_context = self._get_tier(level)
+
+        # Cum override state
+        override_state = self.state.cum_override_state
+        if override_state == "close":
+            tier_desc = f"{tier_desc} (user is close to orgasm)"
+        elif override_state == "cumming":
+            tier_desc = f"{tier_desc} (user is actively cumming)"
+
+        # Cum override state
+        override_state = self.state.cum_override_state
+        if override_state == "close":
+            tier_desc = f"{tier_desc} (user is close to orgasm)"
+        elif override_state == "cumming":
+            tier_desc = f"{tier_desc} (user is actively cumming)"
         sex_key = user_sex if user_sex != "not_set" else "boy"
         tier_prompt = self.TIER_PROMPTS.get((sex_key, tier_num), self.TIER_PROMPTS[("boy", 3)])
+
+        # Cum override state — boosts TTS intensity if user is close/cumming
+        override_state = self.state.cum_override_state
+        if override_state == "close":
+            tier_prompt = self.TIER_PROMPTS.get((sex_key, 5), self.TIER_PROMPTS[("boy", 5)])
+            tier_desc = f"{tier_desc} (user is close to orgasm)"
+        elif override_state == "cumming":
+            tier_prompt = self.TIER_PROMPTS.get((sex_key, 6), self.TIER_PROMPTS[("boy", 6)])
+            tier_desc = f"{tier_desc} (user is actively cumming)"
 
         # Special level context
         special_instruction = ""
@@ -1914,6 +1981,20 @@ Match descriptors to what the user set:
 
         max_level = getattr(self, 'max_corruption_level', 12) or 12
 
+        # Override context for the AI
+        override_line = ""
+        if override_state == "close":
+            override_line = f"User state: Close to orgasm — fighting the urge to cum! (Level {level} of {max_level} — that's early if you're not near the end.)\n"
+        elif override_state == "cumming":
+            override_line = f"User state: Actively cumming right now! (Level {level} of {max_level}.)\n"
+
+        # Override context for the AI
+        override_line = ""
+        if override_state == "close":
+            override_line = f"User state: Close to orgasm — fighting the urge to cum! (Level {level} of {max_level} — that's early if you're not near the end.)\n"
+        elif override_state == "cumming":
+            override_line = f"User state: Actively cumming right now! (Level {level} of {max_level}.)\n"
+
         return (
             f"## Your Voice\n"
             f"You are {char_name}, controlling a masturbation session.\n"
@@ -1922,6 +2003,8 @@ Match descriptors to what the user set:
             f"{example_section}\n"
             f"## Current State\n"
             f"Level: {level}/{max_level} | Popups: {popup_count} | Intensity: {tier_desc}{special_instruction}\n"
+            f"{override_line}"
+            f"{override_line}"
             f"User: sex={user_sex}, {descriptor_line}.\n"
             f"{about_user_line}"
             f"{nickname_line}"
