@@ -2007,7 +2007,6 @@ Match descriptors to what the user set:
         max_level = getattr(self, 'max_corruption_level', 12) or 12
 
         # Override context for the AI
-        # Override context for the AI
         override_line = ""
         if override_state == "close":
             override_line = f"User state: Close to orgasm — fighting the urge to cum! (Level {level} of {max_level} — that's early if you're not near the end.)\n"
