@@ -1399,23 +1399,24 @@ Match descriptors to what the user set:
         ),
         ("girl", 3): (
             "Getting serious. Be firmer and more direct — no more whispering.\\n"
-            "Suggested actions: rub clit faster, finger deeper, hump air, lick fingers, squeeze tits.\\n"
-            "Pick ONE action. Demand she pick up pace. Max 18 words."
+            "She's already touching herself, so don't tell her to grab anything.\\n"
+            "Suggested actions: rub faster, go deeper, hump air, lick fingers, grind harder.\\n"
+            "Vary your phrasing — don't repeat the same opener. Max 18 words."
         ),
         ("girl", 4): (
             "Building pressure. Be urgent and demanding — she should feel the intensity.\\n"
-            "Suggested actions: squeeze breasts, rub clit hard, push fingers deep, feel cum building.\\n"
-            "Pick ONE action. Tell her not to stop. Max 15 words."
+            "Suggested actions: pump faster, feel the wetness, squeeze yourself, don't stop.\\n"
+            "Mix it up: sometimes observe ('I can see you're getting wet'), sometimes command ('keep going'). Max 15 words."
         ),
         ("girl", 5): (
-            "Holding on. Be intense — make her feel cum is right there but she shouldn't let go yet.\\n"
-            "Suggested actions: squeeze breasts tight, rub clit hard, push fingers deep, feel cum building.\\n"
-            "Pick ONE action. Demand she hold on. Max 12 words."
+            "Almost there. Be intense — make her feel cum is right there.\\n"
+            "Suggested actions: pump faster, hold it in, don't stop now, feel it building.\\n"
+            "Mix it up: 'Are you about to cum?', 'I can see you're almost there', 'keep those pumps steady', 'don't let go yet'. Max 12 words."
         ),
         ("girl", 6): (
             "Final level. Command her to cum right now — maximum intensity.\\n"
             "Suggested actions: squeeze tight, rub hard, let it all out, cum now.\\n"
-            "Pick ONE action. Make her release. Max 10 words."
+            "Mix it up: 'Cum for me', 'don't hold back', 'let it all out', 'release right now'. Max 10 words."
         ),
         # Boy tiers
         ("boy", 1): (
@@ -1430,23 +1431,24 @@ Match descriptors to what the user set:
         ),
         ("boy", 3): (
             "Getting serious. Be firmer and more direct — no more whispering.\\n"
-            "Suggested actions: jerk faster, grab cock tight, hump air, feel cum building, squeeze balls.\\n"
-            "Pick ONE action. Demand he pick up pace. Max 18 words."
+            "He's already touching himself, so don't tell him to grab his cock.\\n"
+            "Suggested actions: jerk faster, change grip, hump air, feel cum building, squeeze balls.\\n"
+            "Vary your phrasing — don't repeat the same opener. Max 18 words."
         ),
         ("boy", 4): (
             "Building pressure. Be urgent and demanding — he should feel the intensity.\\n"
-            "Suggested actions: squeeze cock, stroke fast, fondle balls, feel cum building.\\n"
-            "Pick ONE action. Tell him not to stop. Max 15 words."
+            "Suggested actions: pump faster, feel the pre-cum, squeeze yourself, don't stop.\\n"
+            "Mix it up: sometimes observe ('I can see you're almost there'), sometimes command ('keep going'). Max 15 words."
         ),
         ("boy", 5): (
-            "Holding on. Be intense — make him feel cum is right there but he shouldn't let go yet.\\n"
-            "Suggested actions: squeeze cock tight, stroke fast, feel cum building, don't stop.\\n"
-            "Pick ONE action. Demand he hold on. Max 12 words."
+            "Almost there. Be intense — make him feel cum is right there.\\n"
+            "Suggested actions: pump faster, hold it in, don't stop now, feel it building.\\n"
+            "Mix it up: 'Are you about to cum?', 'I can see you're almost there', 'keep those pumps steady', 'don't let go yet'. Max 12 words."
         ),
         ("boy", 6): (
             "Final level. Command him to cum right now — maximum intensity.\\n"
-            "Suggested actions: squeeze hard, stroke fast, let it all out, cum now.\\n"
-            "Pick ONE action. Make him release. Max 10 words."
+            "Suggested actions: squeeze tight, stroke fast, let it all out, cum now.\\n"
+            "Mix it up: 'Cum for me', 'don't hold back', 'let it all out', 'release right now'. Max 10 words."
         ),
     }
 
@@ -1593,6 +1595,10 @@ Match descriptors to what the user set:
             f"{nickname_line}"
             f"Current tier: {tier_desc}. {tier_instruction}{special_instruction}\n"
             f"{override_line}"
+            f"Standing rules:\n"
+            f"- Vary your opening phrases. Don't always start with 'Look at' or 'See' — use 'Notice how', 'Check out', 'I bet you can feel', 'Imagine', 'Picture that'.\n"
+            f"- The user is already touching themselves. Don't tell them to grab anything.\n"
+            f"- If user state shows they're close or cumming, REACT to it — act surprised, tease, or push them harder.\n\n"
             f"Let your personality shape HOW you tease — be yourself.\n\n"
             f"Examples:\n"
             f"- User is girl, image shows big cock: 'Look at that huge cock honey, imagine the taste~ how it would fill you up~'\n"
@@ -1644,6 +1650,14 @@ Match descriptors to what the user set:
         if user_description.strip():
             about_user_line = f"About user: {user_description.strip()}\n"
         
+        # Standing rules — injected into all TTS prompts
+        standing_rules = (
+            "Standing rules:\\n"
+            "- The user is already touching themselves. Tiers 2+: don't tell them to grab their cock or pussy — they're already on it.\\n"
+            "- Vary your opening phrases every time. Don't start with the same words repeatedly.\\n"
+            "- If user state shows they're close or cumming, REACT to it — act surprised, tease, or push them harder.\\n"
+        )
+
         # Tier assignment
         tier_num, tier_desc, special_context = self._get_tier(level)
 
@@ -1692,12 +1706,13 @@ Match descriptors to what the user set:
         elif override_state == "cumming":
             override_line = f"User state: Actively cumming right now! (Level {level} of {max_level}.)\n"
 
-        # Override context for the AI
-        override_line = ""
-        if override_state == "close":
-            override_line = f"User state: Close to orgasm — fighting the urge to cum! (Level {level} of {max_level} — that's early if you're not near the end.)\n"
-        elif override_state == "cumming":
-            override_line = f"User state: Actively cumming right now! (Level {level} of {max_level}.)\n"
+        # Standing rules
+        standing_rules = (
+            "Standing rules:\n"
+            "- The user is already touching themselves. Don't tell them to grab anything.\n"
+            "- Vary your opening phrases every time.\n"
+            "- If user state shows they're close or cumming, REACT to it — act surprised, tease, or push them harder.\n"
+        )
 
         return (
             f"## Your Voice\n"
@@ -1708,10 +1723,10 @@ Match descriptors to what the user set:
             f"## Current State\n"
             f"Level: {level}/{max_level} | Popups: {popup_count} | Intensity: {tier_desc}{special_instruction}\n"
             f"{override_line}"
-            f"{override_line}"
             f"User: sex={user_sex}, {descriptor_line}.\n"
             f"{about_user_line}"
             f"{nickname_line}"
+            f"{standing_rules}\n"
             f"## Task\n"
             f"{phase_instruction}\n\n"
             f"Speak TO the user about THEIR body, not yours.\n"
@@ -1813,6 +1828,14 @@ Match descriptors to what the user set:
         if user_description.strip():
             about_user_line = f"About user: {user_description.strip()}\n"
         
+        # Standing rules — injected into all TTS prompts
+        standing_rules = (
+            "Standing rules:\\n"
+            "- The user is already touching themselves. Tiers 2+: don't tell them to grab their cock or pussy — they're already on it.\\n"
+            "- Vary your opening phrases every time. Don't start with the same words repeatedly.\\n"
+            "- If user state shows they're close or cumming, REACT to it — act surprised, tease, or push them harder.\\n"
+        )
+
         # Tier assignment
         tier_num, tier_desc, special_context = self._get_tier(level)
 
@@ -1841,6 +1864,7 @@ Match descriptors to what the user set:
                 f"Intensity: {tier_desc}{special_instruction}\n"
                 f"{f'User state: Close to orgasm — fighting the urge to cum! (Level {level} of {max_level}.)\n' if override_state == 'close' else ''}"
                 f"{f'User state: Actively cumming right now! (Level {level} of {max_level}.)\n' if override_state == 'cumming' else ''}"
+                f"{standing_rules}\n"
                 f"The user is spam-closing popups rapidly. Tease them that the popups are now moving after them.\n\n"
                 f"Speak TO the user about THEIR body, not yours.\n"
                 f"Let your personality shape HOW you tease — be yourself.\n"
@@ -1912,6 +1936,14 @@ Match descriptors to what the user set:
 
         # Nicknames as list
         nicknames = [n.strip() for n in user_nicknames.split(",") if n.strip()]
+
+        # Standing rules — injected into all TTS prompts
+        standing_rules = (
+            "Standing rules:\\n"
+            "- The user is already touching themselves. Tiers 2+: don't tell them to grab their cock or pussy — they're already on it.\\n"
+            "- Vary your opening phrases every time. Don't start with the same words repeatedly.\\n"
+            "- If user state shows they're close or cumming, REACT to it — act surprised, tease, or push them harder.\\n"
+        )
 
         # Tier assignment
         tier_num, tier_desc, special_context = self._get_tier(level)
@@ -1997,10 +2029,10 @@ Match descriptors to what the user set:
             f"## Current State\n"
             f"Level: {level}/{max_level} | Popups: {popup_count} | Intensity: {tier_desc}{special_instruction}\n"
             f"{override_line}"
-            f"{override_line}"
             f"User: sex={user_sex}, {descriptor_line}.\n"
             f"{about_user_line}"
             f"{nickname_line}"
+            f"{standing_rules}\n"
             f"## Task\n"
             f"{tier_prompt}\n\n"
             f"Speak TO the user about THEIR body, not yours.\n"
