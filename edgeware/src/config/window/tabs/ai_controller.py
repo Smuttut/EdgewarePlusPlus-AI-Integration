@@ -222,6 +222,10 @@ class AIControllerTab(ScrollFrame):
         override_toggle = ConfigToggle(tts_row, "Show Cum Override Buttons", variable=vars.ai_cum_override_enabled)
         override_toggle.grid(0, 1)
 
+        # AI captions toggle
+        captions_toggle = ConfigToggle(tts_row, "Enable AI Captions", variable=vars.ai_captions_enabled)
+        captions_toggle.grid(0, 2)
+
         # Voice selector dropdown
         voices_data = []
         try:

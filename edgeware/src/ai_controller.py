@@ -751,7 +751,7 @@ class AIController:
 
         # Caption — inject into active moods so it appears in popups
         caption = config.get("caption", "")
-        if caption:
+        if caption and self.settings.ai_captions_enabled:
             # Remove previous AI caption from active moods (if any)
             for mood in self.pack.index.moods:
                 if mood.name in self.pack.active_moods and self.pack._ai_caption and self.pack._ai_caption in mood.captions:

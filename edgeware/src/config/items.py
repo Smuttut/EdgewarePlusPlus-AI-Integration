@@ -269,6 +269,7 @@ CONFIG_ITEMS = {
     "ai_forced_tts_min_interval": Item("aiForcedTtsMinInterval", NONNEGATIVE, IntVar, int),
     "ai_tts_enabled": Item("aiTtsEnabled", BOOLEAN, BooleanVar, bool),
     "ai_cum_override_enabled": Item("aiCumOverrideEnabled", BOOLEAN, BooleanVar, bool),
+    "ai_captions_enabled": Item("aiCaptionsEnabled", BOOLEAN, BooleanVar, bool),
     "ai_tts_voice": Item("aiTtsVoice", STRING, StringVar, str),
     "ai_corruption_bar": Item("aiCorruptionBar", BOOLEAN, BooleanVar, bool),
     # AI Character Cards & Session
