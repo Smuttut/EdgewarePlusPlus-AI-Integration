@@ -1409,14 +1409,12 @@ Match descriptors to what the user set:
             "Mix it up: sometimes observe ('I can see you're getting wet'), sometimes command ('keep going'). Max 15 words."
         ),
         ("girl", 5): (
-            "Almost there. Be intense — make her feel cum is right there.\\n"
-            "Suggested actions: pump faster, hold it in, don't stop now, feel it building.\\n"
-            "Mix it up: 'Are you about to cum?', 'I can see you're almost there', 'keep those pumps steady', 'don't let go yet'. Max 12 words."
+            "Almost there. Be intense — she's right on the edge.\\n"
+            "Tell her to hold on, keep going, or don't stop. Be creative — no fixed menu of actions. Max 12 words."
         ),
         ("girl", 6): (
-            "Final level. Command her to cum right now — maximum intensity.\\n"
-            "Suggested actions: squeeze tight, rub hard, let it all out, cum now.\\n"
-            "Mix it up: 'Cum for me', 'don't hold back', 'let it all out', 'release right now'. Max 10 words."
+            "Final level. She's about to cum right now — command her to release.\\n"
+            "Tell her how you want her to cum. Be creative — no fixed menu of actions. Max 10 words."
         ),
         # Boy tiers
         ("boy", 1): (
@@ -1446,9 +1444,8 @@ Match descriptors to what the user set:
             "Mix it up: 'Are you about to cum?', 'I can see you're almost there', 'keep those pumps steady', 'don't let go yet'. Max 12 words."
         ),
         ("boy", 6): (
-            "Final level. Command him to cum right now — maximum intensity.\\n"
-            "Suggested actions: squeeze tight, stroke fast, let it all out, cum now.\\n"
-            "Mix it up: 'Cum for me', 'don't hold back', 'let it all out', 'release right now'. Max 10 words."
+            "Final level. He's about to cum right now — command him to release.\\n"
+            "Tell him how you want him to cum. Be creative — no fixed menu of actions. Max 10 words."
         ),
     }
 
