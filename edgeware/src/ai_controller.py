@@ -749,11 +749,18 @@ class AIController:
         elif floor.get("active_moods"):
             self.pack.active_moods = set(floor["active_moods"])
 
-        # Caption
+        # Caption — inject into active moods so it appears in popups
         caption = config.get("caption", "")
         if caption:
-            expires = self.turn_count + CUSTOM_CAPTION_TURNS
-            self._custom_captions.append((caption, expires))
+            # Remove previous AI caption from active moods (if any)
+            for mood in self.pack.index.moods:
+                if mood.name in self.pack.active_moods and self.pack._ai_caption and self.pack._ai_caption in mood.captions:
+                    mood.captions.remove(self.pack._ai_caption)
+            # Inject into all active moods
+            self.pack._ai_caption = caption
+            for mood in self.pack.index.moods:
+                if mood.name in self.pack.active_moods:
+                    mood.captions.append(caption)
             logging.info(f"Level {level} caption: {caption[:50]}")
 
         # Speak line

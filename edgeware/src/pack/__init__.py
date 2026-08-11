@@ -50,6 +50,9 @@ class Pack:
         self.get_active_moods = lambda: self.active_moods
         self.block_corruption_moods()
 
+        # AI-generated level caption (injected into active moods' caption pools)
+        self._ai_caption = None
+
         # Media
         self.images = list_media(self.paths.image, filetype.is_image)
         self.videos = list_media(self.paths.video, filetype.is_video)
