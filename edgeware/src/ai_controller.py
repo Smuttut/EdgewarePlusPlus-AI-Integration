@@ -589,7 +589,7 @@ class AIController:
         user_cock_size = self.settings.user_cock_size or "not_set"
         user_testicle_size = self.settings.user_testicle_size or "not_set"
         user_breast_size = self.settings.user_breast_size or "not_set"
-        user_nicknames = self.settings.user_nicknames or "good boy"
+        user_nicknames = self.settings.user_nicknames or ""
 
         # User behavior summary
         close_rate = round(self.behavior.close_rate, 2)
@@ -1529,7 +1529,7 @@ Match descriptors to what the user set:
         user_cock_size = self.settings.user_cock_size or "not_set"
         user_testicle_size = self.settings.user_testicle_size or "not_set"
         user_breast_size = self.settings.user_breast_size or "not_set"
-        user_nicknames = self.settings.user_nicknames or "good boy"
+        user_nicknames = self.settings.user_nicknames or ""
         user_description = self.settings.ai_user_description or ""
 
         # Tier-specific intensity instructions — gender-specific (6 tiers)
@@ -1630,7 +1630,7 @@ Match descriptors to what the user set:
         user_cock_size = self.settings.user_cock_size or "not_set"
         user_testicle_size = self.settings.user_testicle_size or "not_set"
         user_breast_size = self.settings.user_breast_size or "not_set"
-        user_nicknames = self.settings.user_nicknames or "good boy"
+        user_nicknames = self.settings.user_nicknames or ""
         user_description = self.settings.ai_user_description or ""
         
         # Descriptors — each has 33% chance to appear (prevents repetitive TTS)
@@ -1808,7 +1808,7 @@ Match descriptors to what the user set:
         user_cock_size = self.settings.user_cock_size or "not_set"
         user_testicle_size = self.settings.user_testicle_size or "not_set"
         user_breast_size = self.settings.user_breast_size or "not_set"
-        user_nicknames = self.settings.user_nicknames or "good boy"
+        user_nicknames = self.settings.user_nicknames or ""
         user_description = self.settings.ai_user_description or ""
         
         # Descriptors — each has 33% chance to appear
@@ -1935,7 +1935,7 @@ Match descriptors to what the user set:
         user_cock_size = self.settings.user_cock_size or "not_set"
         user_testicle_size = self.settings.user_testicle_size or "not_set"
         user_breast_size = self.settings.user_breast_size or "not_set"
-        user_nicknames = self.settings.user_nicknames or "good boy"
+        user_nicknames = self.settings.user_nicknames or ""
         user_description = self.settings.ai_user_description or ""
 
         # Nicknames as list
@@ -2108,7 +2108,7 @@ Match descriptors to what the user set:
         user_cock_size = self.settings.user_cock_size or "not_set"
         user_testicle_size = self.settings.user_testicle_size or "not_set"
         user_breast_size = self.settings.user_breast_size or "not_set"
-        user_nicknames = self.settings.user_nicknames or "good boy"
+        user_nicknames = self.settings.user_nicknames or ""
         nicknames = [n.strip() for n in user_nicknames.split(",") if n.strip()]
 
         nickname_line = ""
