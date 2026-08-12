@@ -138,7 +138,6 @@
   "aiMaxTokens": 1024,
   "aiSystemPrompt": "",
   "aiVisionEnabled": 1,
-  "aiVisionFrequency": 5,
   "aiVisionPreAnalysis": 1,
   "aiVisionSamples": 2,
   "aiForcedViewEnabled": 1,

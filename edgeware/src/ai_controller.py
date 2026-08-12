@@ -812,7 +812,6 @@ class AIController:
         self.last_screen_description = None
         self.pre_analysis_cache: dict[str, Any] = {}
         self._last_displayed_image = None
-        self._vision_turns_since_last = 0
 
         # Async guard — prevent concurrent AI turns
         self._ai_turn_lock = Lock()
@@ -2773,7 +2772,6 @@ Match descriptors to what the user set:
         self.turn_count += 1
 
         # Trigger vision analysis
-        self._vision_turns_since_last += 1
     # ---- Screen awareness config removed ----
 
         # Check if another AI turn is already running

@@ -252,7 +252,6 @@ CONFIG_ITEMS = {
     "ai_system_prompt": Item("aiSystemPrompt", STRING, StringVar, str),
     # AI Vision
     "ai_vision_enabled": Item("aiVisionEnabled", BOOLEAN, BooleanVar, bool),
-    "ai_vision_frequency": Item("aiVisionFrequency", NONNEGATIVE, IntVar, int),
     "ai_vision_pre_analysis": Item("aiVisionPreAnalysis", BOOLEAN, BooleanVar, bool),
     "ai_vision_samples": Item("aiVisionSamples", NONNEGATIVE, IntVar, int),
     # AI Forced View

@@ -117,15 +117,6 @@ class AIControllerTab(ScrollFrame):
         vision_toggle = ConfigToggle(vision_row, "Enable Vision Analysis", variable=vars.ai_vision_enabled)
         vision_toggle.grid(0, 0)
 
-        # Vision frequency
-        vision_freq_frame = Frame(vision_section)
-        vision_freq_frame.pack(fill="x", pady=2)
-        Label(vision_freq_frame, text="Live analysis frequency (turns):").pack(side="left", padx=2)
-        vision_freq_entry = Entry(vision_freq_frame, textvariable=vars.ai_vision_frequency, width=8)
-        vision_freq_entry.pack(side="left", padx=2)
-        Label(vision_freq_frame, text="(analyze current image every N turns, default: 5)").pack(side="left", padx=2)
-        set_enabled_when(vision_freq_entry, enabled=(vars.ai_vision_enabled, True))
-
         # Pre-analysis toggle
         pre_row = ConfigRow(vision_section)
         pre_row.pack()
@@ -140,6 +131,8 @@ class AIControllerTab(ScrollFrame):
         samples_entry.pack(side="left", padx=2)
         Label(samples_frame, text="(analyze N sample images per mood at startup, default: 2)").pack(side="left", padx=2)
         set_enabled_when(samples_entry, enabled=(vars.ai_vision_pre_analysis, True))
+
+        # Vision frequency removed — live analysis was non-functional
 
         # Forced View section
         fv_section = ConfigSection(self.viewPort, "Forced View", "The AI picks a random image from the active mood, analyzes it with vision, and spawns an oversized popup (40-70% screen) with no close button. It speaks a teasing TTS line about the image. The popup auto-destroys after a set duration. Forces the user to admire a specific image~")
