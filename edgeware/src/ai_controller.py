@@ -2755,7 +2755,25 @@ Match descriptors to what the user set:
         if result and result.get("comment"):
             comment = result["comment"]
 
-        # Spawn forced view popup
+        # Speak the tease — generate MP3 first so popup syncs with audio start
+        if self.settings.ai_tts_enabled:
+            try:
+                import os
+                import tempfile
+                voice = getattr(self.settings, "ai_tts_voice", None) or "en-US-AvaMultilingualNeural"
+                text = comment.replace("~", ".")
+                fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
+                os.close(fd)
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+                communicate = edge_tts.Communicate(text, voice)
+                loop.run_until_complete(communicate.save(tmp_path))
+                loop.close()
+            except Exception as e:
+                logging.warning(f"Forced view TTS generation failed: {e}")
+                tmp_path = None
+
+        # Spawn forced view popup (after TTS MP3 is ready)
         try:
             from features.forced_view_popup import ForcedViewPopup
             ForcedViewPopup(root, self.settings, self.pack, self.state, img_path, comment)
@@ -2763,9 +2781,18 @@ Match descriptors to what the user set:
         except Exception as e:
             logging.warning(f"Failed to spawn forced view popup: {e}")
 
-        # Speak the tease
-        if self.settings.ai_tts_enabled:
-            self._enqueue_tts(comment)
+        # Play the TTS immediately after popup spawns
+        if self.settings.ai_tts_enabled and tmp_path:
+            import subprocess
+            mpv_proc = subprocess.Popen(
+                ["mpv", "--no-terminal", "--no-osc", "--no-video", tmp_path],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            # Clean up MP3 after a short delay (mpv will finish before popup closes)
+            import os
+            duration_s = getattr(self.settings, "ai_forced_view_duration", 20)
+            root.after(duration_s * 1000, lambda: os.unlink(tmp_path) if os.path.exists(tmp_path) else None)
 
     def run_turn(self, root) -> None:
         """Run one AI turn: query the API and execute actions (background thread)."""
