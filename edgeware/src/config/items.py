@@ -249,9 +249,7 @@ CONFIG_ITEMS = {
     "ai_model": Item("aiModel", STRING, StringVar, str),
     "ai_temperature": Item("aiTemperature", Schema(Union(int, float)), DoubleVar, float),
     "ai_max_tokens": Item("aiMaxTokens", NONNEGATIVE, IntVar, int),
-    "ai_max_actions": Item("aiMaxActions", NONNEGATIVE, IntVar, int),
     "ai_system_prompt": Item("aiSystemPrompt", STRING, StringVar, str),
-    "ai_turn_delay": Item("aiTurnDelay", NONNEGATIVE, IntVar, int),
     # AI Vision
     "ai_vision_enabled": Item("aiVisionEnabled", BOOLEAN, BooleanVar, bool),
     "ai_vision_frequency": Item("aiVisionFrequency", NONNEGATIVE, IntVar, int),
