@@ -475,21 +475,6 @@ class AIControllerTab(ScrollFrame):
             "Min/max levels, delays, and popup rates are all configurable.")
         xp_section.pack()
 
-        # System prompt
-        prompt_section = ConfigSection(self.viewPort, "System Prompt", "Customize the AI's system prompt. Leave empty for the default (recommended). The AI receives the current state and returns a JSON array of actions.")
-        prompt_section.pack()
-
-        prompt_text = Text(prompt_section, height=8, width=60)
-        prompt_text.pack(fill="both", expand=1, padx=5, pady=5)
-        prompt_text.insert("1.0", vars.ai_system_prompt.get())
-        set_enabled_when(prompt_text, enabled=(vars.ai_enabled, True))
-
-        # Sync text widget with var
-        def sync_prompt() -> None:
-            vars.ai_system_prompt.set(prompt_text.get("1.0", "end-1c").strip())
-
-        prompt_text.bind("<KeyRelease>", lambda _: sync_prompt())
-
         # Corruption levels reference
         levels_ref = ConfigSection(self.viewPort, "Corruption Levels",
             "With dynamic floors, levels scale based on your mood count.\n\n"
