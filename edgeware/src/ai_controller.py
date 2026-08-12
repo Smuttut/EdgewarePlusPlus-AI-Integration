@@ -345,7 +345,6 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 - {"action": "disable_mood", "params": {"mood": "mood_name"}} - Remove a mood from active pool
 - {"action": "set_delay", "params": {"delay_ms": 5000}} - Change turn delay (750-12000ms). Lower = faster, higher = slower
 - {"action": "speak", "params": {"text": "Your voiceline here~"}} - Play a TTS voice line (queued, never overlaps)
-- {"action": "screenshot", "params": {}} - Take a screenshot to see what's happening on screen
 - {"action": "corrupt", "params": {}} - Advance corruption level (escalates intensity)
 - {"action": "de_corrupt", "params": {}} - Lower corruption level (de-escalates, clears XP)
 - {"action": "close_popups", "params": {}} - Close all open popups
@@ -424,7 +423,6 @@ You receive behavior stats each turn. Use them to decide corruption:
 ## Vision analysis:
 You will receive screenshot analysis results. Use them to:
 - Detect if the user is ignoring popups (screen awareness)
-- Occasionally speak about what you see (every 4-6 screenshot analyses)
 - If screen is mostly empty and user seems to be ignoring popups, crank settings high for 1 turn as a "burst"
 
 ## TTS variety rules (IMPORTANT):
@@ -470,7 +468,6 @@ Match descriptors to what the user set:
 - Do NOT change settings every turn — most turns should just be "wait" or "speak"
 - Speak when moods change, corruption changes, or when something notable happens
 - Speak roughly every 4-6 turns, not every turn
-- Take screenshots every 6-8 turns to check what you're doing
 - At level 1, change settings at most once every 4 turns to let the popups breathe
 - Use level 8 (clear screen) strategically — it's a tease before the burst at level 9
 - Use spawn_prompt rarely (every 6-8 turns), keep prompts short and degrading
@@ -1002,7 +999,6 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 - {"action": "disable_mood", "params": {"mood": "mood_name"}} - Remove a mood from active pool
 - {"action": "set_delay", "params": {"delay_ms": 5000}} - Change turn delay (750-12000ms). Lower = faster, higher = slower
 - {"action": "speak", "params": {"text": "Your voiceline here~"}} - Play a TTS voice line (queued, never overlaps)
-- {"action": "screenshot", "params": {}} - Take a screenshot to see what's happening on screen
 - {"action": "corrupt", "params": {}} - Advance corruption level (escalates intensity)
 - {"action": "de_corrupt", "params": {}} - Lower corruption level (de-escalates, clears XP)
 - {"action": "close_popups", "params": {}} - Close all open popups
@@ -1081,7 +1077,6 @@ You receive behavior stats each turn. Use them to decide corruption:
 ## Vision analysis:
 You will receive screenshot analysis results. Use them to:
 - Detect if the user is ignoring popups (screen awareness)
-- Occasionally speak about what you see (every 4-6 screenshot analyses)
 - If screen is mostly empty and user seems to be ignoring popups, crank settings high for 1 turn as a "burst"
 
 ## TTS variety rules (IMPORTANT):
@@ -1127,7 +1122,6 @@ Match descriptors to what the user set:
 - Do NOT change settings every turn — most turns should just be "wait" or "speak"
 - Speak when moods change, corruption changes, or when something notable happens
 - Speak roughly every 4-6 turns, not every turn
-- Take screenshots every 6-8 turns to check what you're doing
 - At level 1, change settings at most once every 4 turns to let the popups breathe
 - Use level 8 (clear screen) strategically — it's a tease before the burst at level 9
 - Use spawn_prompt rarely (every 6-8 turns), keep prompts short and degrading
@@ -2421,7 +2415,7 @@ Match descriptors to what the user set:
         api_url = self.settings.ai_api_url
         api_key = self.settings.ai_api_key
         model = self.settings.ai_model
-        max_actions = self.settings.ai_max_actions
+        max_actions = getattr(self.settings, "ai_max_actions", 8) or 8
 
         # Build messages list with conversation history
         messages: list[dict[str, str]] = []
@@ -2638,7 +2632,7 @@ Match descriptors to what the user set:
                         logging.info(f"Forced TTS (AI): '{text}'")
 
                 case "screenshot":
-                    # Screenshot removed — just analyze state and speak
+                    # Screenshot — just analyze state and speak
                     pass
 
                 case "corrupt":

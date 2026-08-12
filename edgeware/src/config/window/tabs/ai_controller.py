@@ -107,24 +107,6 @@ class AIControllerTab(ScrollFrame):
         Label(tokens_frame, text="(response length limit)").pack(side="left", padx=2)
         set_enabled_when(tokens_entry, enabled=(vars.ai_enabled, True))
 
-        # Max actions
-        actions_frame = Frame(behavior_section)
-        actions_frame.pack(fill="x", pady=2)
-        Label(actions_frame, text="Max actions per turn:").pack(side="left", padx=2)
-        actions_entry = Entry(actions_frame, textvariable=vars.ai_max_actions, width=8)
-        actions_entry.pack(side="left", padx=2)
-        Label(actions_frame, text="(how many actions the AI can trigger per turn)").pack(side="left", padx=2)
-        set_enabled_when(actions_entry, enabled=(vars.ai_enabled, True))
-
-        # Turn delay
-        delay_frame = Frame(behavior_section)
-        delay_frame.pack(fill="x", pady=2)
-        Label(delay_frame, text="Turn delay (ms):").pack(side="left", padx=2)
-        delay_entry = Entry(delay_frame, textvariable=vars.ai_turn_delay, width=8)
-        delay_entry.pack(side="left", padx=2)
-        Label(delay_frame, text="(time between AI turns, also controls popup delay)").pack(side="left", padx=2)
-        set_enabled_when(delay_entry, enabled=(vars.ai_enabled, True))
-
         # Vision Analysis section
         vision_section = ConfigSection(self.viewPort, "Vision Analysis", "Let the AI analyze images for mood classification. Requires a vision-capable model (e.g. qwen3, gemma4).")
         vision_section.pack()
