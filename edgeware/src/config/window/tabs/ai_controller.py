@@ -35,7 +35,7 @@ from config.window.widgets.layout import ConfigRow, ConfigSection, ConfigToggle,
 from config.window.widgets.scroll_frame import ScrollFrame
 
 
-INTRO_TEXT = "Let an AI control Edgeware++! Connect to any OpenAI-compatible API endpoint (Ollama, LM Studio, vLLM, etc.) and let the AI decide what popups to show, what moods to set, and how to control your experience~\n\nThe AI gets the current state (popup count, available media, active moods, settings, user behavior) and returns actions to perform. Make sure your API endpoint is running before enabling this!"
+INTRO_TEXT = "Let an AI control Edgeware++! Connect to any OpenAI-compatible API endpoint (Ollama, LM Studio, vLLM, etc.) and let the AI decide what popups to show, what moods to set, and how to control your experience~"
 
 
 class AIControllerTab(ScrollFrame):
@@ -126,7 +126,7 @@ class AIControllerTab(ScrollFrame):
         set_enabled_when(delay_entry, enabled=(vars.ai_enabled, True))
 
         # Vision Analysis section
-        vision_section = ConfigSection(self.viewPort, "Vision Analysis", "Let the AI see what's happening. Analyzes displayed images for mood classification and screen awareness for reactive commentary. Requires a vision-capable model (e.g. qwen3, llama3.2, gpt-4o). Runs asynchronously — does not block popups.")
+        vision_section = ConfigSection(self.viewPort, "Vision Analysis", "Let the AI analyze images for mood classification. Requires a vision-capable model (e.g. qwen3, gemma4).")
         vision_section.pack()
 
         # Vision toggle
@@ -374,7 +374,7 @@ class AIControllerTab(ScrollFrame):
         set_enabled_when(tts_interval_entry, enabled=(vars.ai_tts_enabled, True))
 
         # Character Personality section
-        char_section = ConfigSection(self.viewPort, "Character Personality", "Choose a character card to shape the AI's personality and tone. Character cards are SillyTavern-compatible (PNG or JSON). Cards are loaded from the global characters directory and persist across packs. Voice is NOT auto-controlled by cards — TTS voice remains independent. Character is locked at session start; no mid-session switching.")
+        char_section = ConfigSection(self.viewPort, "Character Personality", "Choose a character card to shape the AI's personality and tone. Character cards are SillyTavern-compatible (PNG or JSON). Cards are loaded from the characters directory: edgeware/data/characters")
         char_section.pack()
 
         # Character card selector
@@ -436,7 +436,7 @@ class AIControllerTab(ScrollFrame):
         user_desc_text.bind("<KeyRelease>", lambda _: sync_user_desc())
 
         # User Descriptors section (for TTS personalization)
-        desc_section = ConfigSection(self.viewPort, "TTS Personalization", "Physical descriptors and nicknames that may be randomly injected into forced TTS prompts. Each descriptor has a ~33% chance of appearing per TTS generation. Leave as 'Not set' to skip that descriptor entirely.")
+        desc_section = ConfigSection(self.viewPort, "TTS Personalization", "Physical descriptors and nicknames. Leave as 'Not set' to skip that descriptor entirely.")
         desc_section.pack()
 
         # Descriptor dropdowns
@@ -485,7 +485,7 @@ class AIControllerTab(ScrollFrame):
         nick_text.bind("<KeyRelease>", lambda _: sync_nicknames())
 
         # Corruption Bar section
-        bar_section = ConfigSection(self.viewPort, "Corruption Bar (Visual Feedback)", "A floating, borderless bar at the top-center showing corruption level, XP progress, and color gradient. Fades out when idle, reappears on corruption changes.")
+        bar_section = ConfigSection(self.viewPort, "Corruption Bar (Visual Feedback)", "A floating, borderless bar at the top-center showing corruption level, XP progress, and color gradient.")
         bar_section.pack()
 
         bar_row = ConfigRow(bar_section)
@@ -495,7 +495,7 @@ class AIControllerTab(ScrollFrame):
 
         # XP System Info
         xp_section = ConfigSection(self.viewPort, "XP System (Auto-Advance Corruption)",
-            "XP accumulates from time, popup behavior, and user actions.\n\n"
+            "XP accumulates from time and user actions, spam close like a naughty gooner and you will get some xp and maybe... you will get punished for your behavior.\n\n"
             "Corruption floors are generated dynamically at startup based on mood count, pre-analysis, and user config.\n\n"
             "Min/max levels, delays, and popup rates are all configurable.")
         xp_section.pack()
