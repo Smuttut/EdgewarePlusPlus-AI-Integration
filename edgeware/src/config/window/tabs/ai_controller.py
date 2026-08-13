@@ -201,6 +201,21 @@ class AIControllerTab(ScrollFrame):
         captions_toggle = ConfigToggle(tts_row, "Enable AI Captions", variable=vars.ai_captions_enabled)
         captions_toggle.grid(0, 2)
 
+        # Pocket-TTS toggle
+        pocket_row = ConfigRow(tts_section)
+        pocket_row.pack()
+        pocket_toggle = ConfigToggle(pocket_row, "Pocket-TTS (Local, Voice Cloning)", variable=vars.ai_pocket_tts_enabled)
+        pocket_toggle.grid(0, 0)
+
+        # Voice file entry
+        pocket_file_frame = Frame(tts_section)
+        pocket_file_frame.pack(fill="x", pady=2)
+        Label(pocket_file_frame, text="Voice file path (optional, leave blank for default):").pack(side="left", padx=2)
+        pocket_file_entry = Entry(pocket_file_frame, textvariable=vars.ai_pocket_tts_voice_file, width=40)
+        pocket_file_entry.pack(side="left", padx=2)
+        Label(pocket_file_frame, text="(path to a .wav/.mp3 voice sample for cloning)").pack(side="left", padx=2)
+        set_enabled_when(pocket_file_entry, enabled=(vars.ai_pocket_tts_enabled, True))
+
         # Voice selector dropdown
         voices_data = []
         try:

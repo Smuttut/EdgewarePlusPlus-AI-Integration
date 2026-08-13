@@ -1348,6 +1348,33 @@ Match descriptors to what the user set:
     def _speak_tts_sync(self, text: str) -> None:
         """Speak text using edge-tts (sync, blocking within the TTS thread)."""
         try:
+            import os
+            import tempfile
+
+            fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
+            os.close(fd)
+
+            # Try pocket-tts if enabled
+            if self.settings.ai_pocket_tts_enabled:
+                from pocket_tts_engine import get_engine
+                voice_file = getattr(self.settings, "ai_pocket_tts_voice_file", "") or ""
+                engine = get_engine(voice_file)
+                if engine.synthesize(text, tmp_path):
+                    # Play and return
+                    import subprocess
+                    mpv_proc = subprocess.Popen(
+                        ["mpv", "--no-terminal", "--no-osc", tmp_path],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                    mpv_proc.wait()
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+                    return
+
+            # Edge-TTS path (default or fallback)
             voice = getattr(self.settings, "ai_tts_voice", None) or "en-US-AvaMultilingualNeural"
             # Replace tildes with periods — voices pronounce "~" as "tilde" or skip it entirely;
             # periods give a natural pause instead
@@ -2772,8 +2799,18 @@ Match descriptors to what the user set:
                 os.close(fd)
                 loop = asyncio.new_event_loop()
                 asyncio.set_event_loop(loop)
-                communicate = edge_tts.Communicate(text, voice)
-                loop.run_until_complete(communicate.save(tmp_path))
+                # Try pocket-tts if enabled
+                if self.settings.ai_pocket_tts_enabled:
+                    from pocket_tts_engine import get_engine
+                    voice_file = getattr(self.settings, "ai_pocket_tts_voice_file", "") or ""
+                    engine = get_engine(voice_file)
+                    if not engine.synthesize(comment, tmp_path):
+                        # Fall back to edge-tts
+                        communicate = edge_tts.Communicate(text, voice)
+                        loop.run_until_complete(communicate.save(tmp_path))
+                else:
+                    communicate = edge_tts.Communicate(text, voice)
+                    loop.run_until_complete(communicate.save(tmp_path))
                 loop.close()
             except Exception as e:
                 logging.warning(f"Forced view TTS generation failed: {e}")
