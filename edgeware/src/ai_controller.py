@@ -826,6 +826,7 @@ class AIController:
 
         # TTS queue — prevents overlapping speech
         self._tts_queue: deque[str] = deque()
+        self._forced_view_playing: bool = False
         self._tts_lock = Lock()
         self._tts_playing = False
         self._tts_counter = 0
@@ -1323,6 +1324,11 @@ Match descriptors to what the user set:
     def _tts_play_loop(self) -> None:
         """Persistent TTS play loop — runs continuously, draining the queue."""
         while True:
+            # Wait while forced view is playing to prevent overlap
+            if self._forced_view_playing:
+                time.sleep(0.1)
+                continue
+
             with self._tts_lock:
                 if not self._tts_queue:
                     self._tts_playing = False
@@ -2784,15 +2790,20 @@ Match descriptors to what the user set:
         # Play the TTS immediately after popup spawns
         if self.settings.ai_tts_enabled and tmp_path:
             import subprocess
+            import os
+            self._forced_view_playing = True
             mpv_proc = subprocess.Popen(
                 ["mpv", "--no-terminal", "--no-osc", "--no-video", tmp_path],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-            # Clean up MP3 after a short delay (mpv will finish before popup closes)
-            import os
-            duration_s = getattr(self.settings, "ai_forced_view_duration", 20)
-            root.after(duration_s * 1000, lambda: os.unlink(tmp_path) if os.path.exists(tmp_path) else None)
+            # Wait for mpv to finish, then clear flag and clean up
+            mpv_proc.wait()
+            self._forced_view_playing = False
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
 
     def run_turn(self, root) -> None:
         """Run one AI turn: query the API and execute actions (background thread)."""
