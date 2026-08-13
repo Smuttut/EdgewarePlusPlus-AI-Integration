@@ -18,5 +18,6 @@ tkcalendar
 tkinter-tooltip
 tkinterweb
 tktimepicker
+pocket-tts
 ttkwidgets
 voluptuous
