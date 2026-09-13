@@ -186,14 +186,10 @@ class ConfigWindow(Tk):
         # first time alert popup
         # if not settings['is_configed'] == 1:
         #    messagebox.showinfo('First Config', 'Config has not been run before. All settings are defaulted to frequency of 0 except for popups.\n[This alert will only appear on the first run of config]')
-        # version alert, if core web version (0.0.0) is different from the github configdefault, alerts user that update is available
-        #   if user is a bugfix patch behind, the _X at the end of the 0.0.0, they will not be alerted
-        #   the version will still be red to draw attention to it
-        if local_version.split("_")[0] != live_version.split("_")[0] and not (local_version.endswith("DEV") or config["toggleInternet"]):
-            messagebox.showwarning(
-                "Update Available",
-                'Main local version and web version are not the same.\nPlease visit the Github and download the newer files,\nor use the direct download link on the "Start" tab.',
-            )
+        # version alert — disabled: this is a mod build. The official repo is always
+        # "newer", so the update popup just pointed users at files that would clobber
+        # our changes. get_live_version() returns a static marker and the red-label
+        # mismatch logic is gone from StartTab.
         self.mainloop()
 
 

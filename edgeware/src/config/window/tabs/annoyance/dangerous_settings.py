@@ -165,7 +165,7 @@ class DangerousSettingsTab(ScrollFrame):
             panic_disable_toggle,
             "This not only disables the panic hotkey, but also the panic function in the system tray as well.\n\n"
             "If you want to use Panic after this, you can still:\n"
-            '•Directly run "panic.pyw"\n'
+            '•Directly run "panic.bat"\n'
             '•Keep the config window open and press "Perform Panic"\n'
             "•Use the panic desktop icon (if you kept those enabled)",
         )

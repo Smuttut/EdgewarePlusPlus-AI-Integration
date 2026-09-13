@@ -66,17 +66,22 @@ class StartTab(ScrollFrame):
         github_url = "https://github.com/araten10/EdgewarePlusPlus"
         download_url = "https://github.com/araten10/EdgewarePlusPlus/archive/refs/heads/main.zip"
         Button(github_frame, text="Open Edgeware++ Github", command=lambda: webbrowser.open(github_url)).pack(fill="both", expand=1)
-        Button(github_frame, text="Download Newest Update", command=lambda: webbrowser.open(download_url)).pack(fill="both", expand=1)
+        # Mod build: downloading the official main.zip would overwrite our changes, so the
+        # button is disabled — updates should come from the mod's own repo/build.
+        download_button = Button(github_frame, text="Download Newest Update", state="disabled")
+        download_button.pack(fill="both", expand=1)
+        CreateToolTip(
+            download_button,
+            "This is a modified Edgeware++ build — downloading the official update would overwrite the mod's changes.\n"
+            "Get updates from the mod's own repo/build instead of the official release.",
+        )
 
         version_frame = Frame(information_section)
         version_frame.pack(fill="both", side="left", expand=1)
         Label(version_frame, text=f"Edgeware++ Local Version:\n{local_version}").pack(fill="x")
-        github_label = Label(version_frame, text=f"Edgeware++ Github Version:\n{live_version}")
-        if local_version != live_version:
-            github_label.configure(bg="red")
-            github_label.ignore_theme_bg = True
-            github_label.ignore_theme_fg = True
-        github_label.pack(fill="x")
+        # No live GitHub version check in a mod build — show a neutral marker instead of
+        # the official version (which is always "newer" and used to turn this label red).
+        Label(version_frame, text=f"Build:\n{live_version}").pack(fill="x")
 
         pack_preset_section = Frame(self.viewPort, borderwidth=2, relief=RAISED)
         pack_preset_section.pack(padx=8, pady=8, fill="x")

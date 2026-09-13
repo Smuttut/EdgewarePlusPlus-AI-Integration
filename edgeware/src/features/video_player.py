@@ -74,6 +74,7 @@ class VideoPlayer(Label):
             self.player = make_mpv_player(self.winfo_id(), self.properties, overlay)
             self.player.play(str(media))
         else:
+            self.wait_visibility()  # Needs to be visible for mpv to draw on it
             context = multiprocessing.get_context("spawn")  # Audio won't work unless this is used
             self.process = context.Process(target=mpv_subprocess, args=(media, self.winfo_id(), self.properties, overlay))
             self.process.start()

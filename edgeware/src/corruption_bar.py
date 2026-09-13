@@ -203,7 +203,30 @@ class CorruptionBar:
 
         # Update visual — use dynamic color
         color = get_level_color(current_level, max_level)
-        
+
+        # Pack mode: the pack's corruption.json owns the path — show the
+        # vanilla trigger's progress (time/popups/launches) instead of XP.
+        if not getattr(self.settings, "ai_dynamic_corruption", True):
+            try:
+                from features.corruption import corruption_level_progress
+                progress = max(0.0, min(corruption_level_progress(self.settings, self.state), 1.0))
+            except Exception:
+                progress = 0.0
+            trigger = getattr(self.settings, "corruption_trigger", "Timed")
+            if trigger == "Script":
+                self.xp_label.config(text="Pack mode (Script trigger)")
+            elif trigger == "Popup":
+                self.xp_label.config(text=f"Pack mode: {self.state.corruption_popup_number}/{self.settings.corruption_popups} popups")
+            elif trigger == "Launch":
+                self.xp_label.config(text=f"Pack mode: {self.state.corruption_launches_number} launches")
+            else:
+                self.xp_label.config(text="Pack mode: timed")
+            self.level_label.config(text=f"Level {current_level}/{max_level}", fg=color)
+            fill_width = int((self.bar_width - 4) * progress)
+            self.progress_canvas.coords(self.progress_bar_rect, 2, 2, 2 + fill_width, 12)
+            self.progress_canvas.itemconfig(self.progress_bar_rect, fill=color)
+            return
+
         # XP threshold: import from ai_controller to avoid duplication
         try:
             from ai_controller import get_xp_threshold

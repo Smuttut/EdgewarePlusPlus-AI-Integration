@@ -1,9 +1,12 @@
 booru
 desktop-notifier
+edge-tts
 filetype
 get-video-properties
+huggingface-hub
 mpv
 pillow
+pocket-tts
 pyglet
 pynput
 pypresence
@@ -12,12 +15,12 @@ python-xlib; platform_system == 'Linux'
 pywin32; platform_system == 'Windows'
 requests
 ruff
+scipy
 screeninfo
 sounddevice
 tkcalendar
 tkinter-tooltip
 tkinterweb
 tktimepicker
-pocket-tts
 ttkwidgets
 voluptuous

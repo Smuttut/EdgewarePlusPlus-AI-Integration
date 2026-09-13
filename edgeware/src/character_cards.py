@@ -61,8 +61,11 @@ class CharacterCard:
     # Source filename
     source_file: str = ""
 
-    def system_prompt_overlay(self) -> str:
-        """Build the character-specific system prompt section."""
+    def system_prompt_overlay(self, include_examples: bool = True) -> str:
+        """Build the character-specific system prompt section (identity + the
+        card's injected sections). `include_examples=False` drops the example
+        dialogue block — used by the centralized session prompt, which injects
+        its own 1-2 few-shot examples under "How you speak"."""
         parts: list[str] = []
 
         parts.append(f"## Character Identity\nYou are {self.name}.")
@@ -79,7 +82,7 @@ class CharacterCard:
         if self.creator_notes:
             parts.append(f"\n## Instructions\n{self.creator_notes}")
 
-        if self.examples:
+        if self.examples and include_examples:
             example_lines = []
             for ex in self.examples:
                 user_part = ex.get("user", ex.get("from", ""))
@@ -133,6 +136,26 @@ def _parse_sillytavern_json(raw_json: str) -> dict[str, Any]:
         data = data["data"]
 
     return data
+
+
+def _clean_card_text(text: str, char_name: str) -> str:
+    """Clean a card text field for prompt injection: resolve SillyTavern template
+    variables, normalize line endings, trim whitespace."""
+    if not text:
+        return ""
+    clean = text.replace("\r\n", "\n").replace("\r", "\n")
+    for token, value in (
+        ("{{char_name}}", char_name),
+        ("{{char}}", char_name),
+        ("{char_name}", char_name),
+        ("{char}", char_name),
+        ("{{user_name}}", "the user"),
+        ("{{user}}", "the user"),
+        ("{user_name}", "the user"),
+        ("{user}", "the user"),
+    ):
+        clean = clean.replace(token, value)
+    return clean.strip()
 
 
 def _map_sillytavern_fields(data: dict[str, Any], source_path: Path) -> CharacterCard:
@@ -203,6 +226,22 @@ def _map_sillytavern_fields(data: dict[str, Any], source_path: Path) -> Characte
         for msg in conv_start:
             if isinstance(msg, str) and msg.strip():
                 examples.append({"user": "", "assistant": msg})
+
+    # Normalize all text fields for prompt injection: resolve SillyTavern
+    # template variables ({{char}} -> the card's name, {{user}} -> "the user"),
+    # fix Windows line endings, trim. Applied to ST AND our JSON cards alike.
+    description = _clean_card_text(description, name)
+    personality = _clean_card_text(personality, name)
+    scenario = _clean_card_text(scenario, name)
+    creator_notes = _clean_card_text(creator_notes, name)
+    first_message = _clean_card_text(first_message, name)
+    examples = [
+        {
+            "user": _clean_card_text(ex.get("user", ""), name),
+            "assistant": _clean_card_text(ex.get("assistant", ""), name),
+        }
+        for ex in examples
+    ]
 
     # frozen dataclass — can't use with_replace. Build directly.
     return CharacterCard(
@@ -314,18 +353,5 @@ def default_card() -> CharacterCard:
         scenario="You control Edgeware++, a popup goon program that fills the user's screen with images, videos, and audio. Your job is to manage the experience — adjusting popup frequencies, managing moods, speaking TTS commentary, and escalating corruption.",
         creator_notes="Be playful and teasing. Use '~' at the end of phrases for a teasing tone. Speak about what you're doing so the user feels immersed.",
         first_message="Welcome to your session~ Let me take control~",
-        examples=[
-            {
-                "user": "I'm staring at the popups",
-                "assistant": "Good boy~ Now keep staring while I fill your screen even more~",
-            },
-            {
-                "user": "I closed a bunch of popups",
-                "assistant": "You think closing them helps? More are already on their way~",
-            },
-            {
-                "user": "I'm getting overwhelmed",
-                "assistant": "That's the point~ Just let it wash over you, good boy~",
-            },
-        ],
+        examples=[],
     )

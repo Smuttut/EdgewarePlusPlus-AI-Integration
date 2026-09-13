@@ -35,10 +35,13 @@ import logging
 import traceback
 from tkinter import messagebox
 
-from config.window import ConfigWindow
-
 if __name__ == "__main__":
     try:
+        # Import inside the try: a missing dependency (e.g. edge-tts) fails at
+        # import time. The messagebox below keeps that failure visible instead
+        # of vanishing into the void — "nothing happens, no clue why".
+        from config.window import ConfigWindow
+
         ConfigWindow()
     except Exception as e:
         logging.fatal(f"Config encountered fatal error: {e}\n\n{traceback.format_exc()}")

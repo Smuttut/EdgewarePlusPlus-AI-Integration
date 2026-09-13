@@ -1,4 +1,5 @@
 @echo off
+setlocal
 
 reg Query "HKLM\Hardware\Description\System\CentralProcessor\0" | find /i "x86" > NUL && set OS=32BIT || set OS=64BIT
 
@@ -30,7 +31,7 @@ if not %errorlevel%==0 (
   if not %errorlevel%==0 (
     echo Python still could not be found.
     pause
-    exit
+    exit /b 1
   )
 )
 
@@ -45,17 +46,41 @@ if not %errorlevel%==0 (
   if not %errorlevel%==0 (
     echo pip still could not be found.
     pause
-    exit
+    exit /b 1
   )
 )
 
-echo Installing requirements...
-py -m pip install -r requirements.txt
+:: ---- Virtual environment ----
+:: Edgeware++ installs into a local .venv so its heavy deps (torch,
+:: pocket-tts, etc.) don't leak into your system Python and clash with
+:: other Python setups. The launchers (config.bat / edgeware.bat /
+:: panic.bat) always use this venv.
+echo:
+echo Setting up virtual environment (.venv)...
+if exist .venv\Scripts\python.exe (
+  echo Found existing .venv.
+) else (
+  echo Creating .venv...
+  py -m venv .venv
+  if not %errorlevel%==0 (
+    echo Failed to create .venv.
+    pause
+    exit /b 1
+  )
+)
+
+echo Installing requirements into .venv...
+.venv\Scripts\python.exe -m pip install --upgrade pip
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 if not %errorlevel%==0 (
   echo Failed to install requirements.
   pause
-  exit
+  exit /b 1
 )
+
+:: Remove stale generated .pyw launchers from older setup versions —
+:: the committed .bat launchers replace them (they always use the venv).
+del /q config.pyw edgeware.pyw panic.pyw 2> NUL
 
 if not exist data\libmpv-2.dll (
   echo Installing libmpv...
@@ -70,31 +95,16 @@ if not exist data\libmpv-2.dll (
   if not exist data\libmpv-2.dll (
     echo Failed to install libmpv.
     pause
-    exit
+    exit /b 1
   )
 )
 
-call :makePyw "CONFIG" "config"
-call :makePyw "MAIN" "edgeware"
-call :makePyw "PANIC" "panic"
-goto run
-
-:makePyw
-(
-  @echo import subprocess
-  @echo import sys
-  @echo from src.paths import Process
-  @echo subprocess.run^([sys.executable, Process.%~1]^)
-) > %~2.pyw
-goto :eof
-
-:run
 echo Edgeware++ is ready, and will now start the config file for you.
 echo:
 echo For first time users, here are the files you'll want to run to use Edgeware++ in the future:
-echo config.pyw: runs the config window which allows changing Edgeware++ settings
-echo edgeware.pyw: starts Edgeware++ with the config settings you have saved
-echo panic.pyw: kills Edgeware++ and all currently spawned popups
+echo config.bat: runs the config window which allows changing Edgeware++ settings
+echo edgeware.bat: starts Edgeware++ with the config settings you have saved
+echo panic.bat: kills Edgeware++ and all currently spawned popups
 pause
-start "Edgeware++ Config" "%CD%/config.pyw"
-exit
+start "Edgeware++ Config" "%CD%\config.bat"
+exit /b 0

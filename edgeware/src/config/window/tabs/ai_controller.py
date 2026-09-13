@@ -17,8 +17,8 @@
 
 
 import asyncio
+import os
 import tkinter as tk
-import edge_tts
 
 from tkinter import (
     BooleanVar,
@@ -33,6 +33,7 @@ import tkinter.ttk as ttk
 from config.vars import Vars
 from config.window.widgets.layout import ConfigRow, ConfigSection, ConfigToggle, set_enabled_when
 from config.window.widgets.scroll_frame import ScrollFrame
+from config.window.widgets.tooltip import CreateToolTip
 
 
 INTRO_TEXT = "Let an AI control Edgeware++! Connect to any OpenAI-compatible API endpoint (Ollama, LM Studio, vLLM, etc.) and let the AI decide what popups to show, what moods to set, and how to control your experience~"
@@ -52,8 +53,23 @@ class AIControllerTab(ScrollFrame):
         ai_toggle = ConfigToggle(ai_row, "Enable AI Controller", variable=vars.ai_enabled)
         ai_toggle.grid(0, 0)
 
-        dynamic_toggle = ConfigToggle(ai_row, "Use Dynamic Corruption Floors", variable=vars.ai_dynamic_corruption)
-        dynamic_toggle.grid(0, 1)
+        # Corruption Floors section — our dynamic corruption system toggle,
+        # isolated from the main AI section so the hint clearly refers to it.
+        floors_section = ConfigSection(
+            self.viewPort,
+            "Corruption Floors",
+            "When checked, the AI generates its own corruption floors — level pacing, media chances, "
+            "and per-level settings — all configurable in the AI Corruption tab. When unchecked, the "
+            "pack's own corruption.json drives the levels instead (requires Corruption Mode enabled in "
+            "the Corruption tab).",
+        )
+        floors_section.pack()
+
+        floors_row = ConfigRow(floors_section)
+        floors_row.pack()
+
+        dynamic_toggle = ConfigToggle(floors_row, "Use Dynamic Corruption Floors", variable=vars.ai_dynamic_corruption)
+        dynamic_toggle.grid(0, 0)
 
         # Connection settings
         connection_section = ConfigSection(self.viewPort, "Connection", "Configure your AI API endpoint.")
@@ -98,15 +114,6 @@ class AIControllerTab(ScrollFrame):
         Label(temp_frame, text="(higher = more creative/random)").pack(side="left", padx=2)
         set_enabled_when(temp_entry, enabled=(vars.ai_enabled, True))
 
-        # Max tokens
-        tokens_frame = Frame(behavior_section)
-        tokens_frame.pack(fill="x", pady=2)
-        Label(tokens_frame, text="Max tokens:").pack(side="left", padx=2)
-        tokens_entry = Entry(tokens_frame, textvariable=vars.ai_max_tokens, width=8)
-        tokens_entry.pack(side="left", padx=2)
-        Label(tokens_frame, text="(response length limit)").pack(side="left", padx=2)
-        set_enabled_when(tokens_entry, enabled=(vars.ai_enabled, True))
-
         # Vision Analysis section
         vision_section = ConfigSection(self.viewPort, "Vision Analysis", "Let the AI analyze images for mood classification. Requires a vision-capable model (e.g. qwen3, gemma4).")
         vision_section.pack()
@@ -132,7 +139,14 @@ class AIControllerTab(ScrollFrame):
         Label(samples_frame, text="(analyze N sample images per mood at startup, default: 2)").pack(side="left", padx=2)
         set_enabled_when(samples_entry, enabled=(vars.ai_vision_pre_analysis, True))
 
-        # Vision frequency removed — live analysis was non-functional
+        # Mood theme analysis toggle
+        theme_row = ConfigRow(vision_section)
+        theme_row.pack()
+        theme_toggle = ConfigToggle(theme_row, "Mood Theme Analysis", variable=vars.ai_vision_mood_themes)
+        theme_toggle.grid(0, 0)
+        theme_hint = Frame(vision_section)
+        theme_hint.pack(fill="x", pady=2)
+        Label(theme_hint, text="(after pre-analysis, the AI writes a short \"theme\" for each mood and uses it in voice lines, captions, and forced view — e.g. teasing that you're jerking off to cartoons instead of real women)").pack(side="left", padx=2)
 
         # Forced View section
         fv_section = ConfigSection(self.viewPort, "Forced View", "The AI picks a random image from the active mood, analyzes it with vision, and spawns an oversized popup (40-70% screen) with no close button. It speaks a teasing TTS line about the image. The popup auto-destroys after a set duration. Forces the user to admire a specific image~")
@@ -184,10 +198,16 @@ class AIControllerTab(ScrollFrame):
         Label(fv_interval_frame, text="(default: 20, min seconds between forced view fires)").pack(side="left", padx=2)
         set_enabled_when(fv_interval_entry, enabled=(vars.ai_forced_view_enabled, True))
 
-        # TTS section
-        tts_section = ConfigSection(self.viewPort, "Text-to-Speech", "The AI can speak commentary via TTS. Uses Microsoft Edge TTS voices — free, no API key needed. (Online service, so Microslop knows what a little gooner you are~)")
+        # ── TTS section ──
+        tts_section = ConfigSection(
+            self.viewPort,
+            "Text-to-Speech",
+            "The AI can speak commentary via TTS. Choose one engine: Edge TTS (free, online, Microsoft voices) "
+            "or Pocket-TTS (local, offline, voice cloning). Only one engine can be active at a time~",
+        )
         tts_section.pack()
 
+        # Master TTS toggle row
         tts_row = ConfigRow(tts_section)
         tts_row.pack()
         tts_toggle = ConfigToggle(tts_row, "Enable TTS Voice", variable=vars.ai_tts_enabled)
@@ -201,24 +221,35 @@ class AIControllerTab(ScrollFrame):
         captions_toggle = ConfigToggle(tts_row, "Enable AI Captions", variable=vars.ai_captions_enabled)
         captions_toggle.grid(0, 2)
 
-        # Pocket-TTS toggle
-        pocket_row = ConfigRow(tts_section)
-        pocket_row.pack()
-        pocket_toggle = ConfigToggle(pocket_row, "Pocket-TTS (Local, Voice Cloning)", variable=vars.ai_pocket_tts_enabled)
+        # Engine selection row
+        engine_row = ConfigRow(tts_section)
+        engine_row.pack()
+        pocket_toggle = ConfigToggle(engine_row, "Pocket-TTS (Local, Voice Cloning)", variable=vars.ai_pocket_tts_enabled)
         pocket_toggle.grid(0, 0)
+        edge_toggle = ConfigToggle(engine_row, "Edge TTS (Online, Microsoft Voices)", variable=vars.ai_edge_tts_enabled)
+        edge_toggle.grid(0, 1)
 
-        # Voice file entry
-        pocket_file_frame = Frame(tts_section)
-        pocket_file_frame.pack(fill="x", pady=2)
-        Label(pocket_file_frame, text="Voice file path (optional, leave blank for default):").pack(side="left", padx=2)
-        pocket_file_entry = Entry(pocket_file_frame, textvariable=vars.ai_pocket_tts_voice_file, width=40)
-        pocket_file_entry.pack(side="left", padx=2)
-        Label(pocket_file_frame, text="(path to a .wav/.mp3 voice sample for cloning)").pack(side="left", padx=2)
-        set_enabled_when(pocket_file_entry, enabled=(vars.ai_pocket_tts_enabled, True))
+        # ── Mutual exclusivity: disabling one engine when the other is checked ──
+        def on_edge_toggled(*_: object) -> None:
+            if vars.ai_edge_tts_enabled.get():
+                vars.ai_pocket_tts_enabled.set(False)
 
-        # Voice selector dropdown
+        def on_pocket_toggled(*_: object) -> None:
+            if vars.ai_pocket_tts_enabled.get():
+                vars.ai_edge_tts_enabled.set(False)
+
+        vars.ai_edge_tts_enabled.trace_add("write", on_edge_toggled)
+        vars.ai_pocket_tts_enabled.trace_add("write", on_pocket_toggled)
+
+        # ── EDGE TTS sub-section ──
+        edge_frame = Frame(tts_section)
+        edge_frame.pack(fill="x", padx=(10, 0), pady=(4, 0))
+        Label(edge_frame, text="── Edge TTS ──", font=("", -1, "bold")).pack(anchor="w", pady=2)
+
+        # Edge TTS: voice dropdown
         voices_data = []
         try:
+            import edge_tts  # lazy: optional dep — missing package just means no voice list
             voices_data = asyncio.get_event_loop().run_until_complete(edge_tts.list_voices())
         except Exception:
             pass
@@ -247,50 +278,49 @@ class AIControllerTab(ScrollFrame):
         def update_voice_list(*_: object) -> None:
             filtered = filter_voices()
             voice_combo.configure(values=[v[0] for v in filtered])
-            # If current selection is no longer in filtered list, reset to first
             if voice_var.get() not in [v[0] for v in filtered]:
                 if filtered:
                     voice_var.set(filtered[0][0])
                 else:
                     voice_var.set("")
 
-        # Dropdown frame
-        voice_frame = Frame(tts_section)
-        voice_frame.pack(fill="x", pady=2)
-        Label(voice_frame, text="Voice:").pack(side="left", padx=2)
-
         initial_filtered = filter_voices()
-        # Find matching label for current voice in initial (English-only) filter
         initial_label = None
         for label, vid in initial_filtered:
             if vid == current_voice:
                 initial_label = label
                 break
         if not initial_label:
-            # Current voice not in English list — still show it
             initial_label = f"Default ({current_voice})"
             initial_filtered.insert(0, (initial_label, current_voice))
 
         voice_var = StringVar(value=initial_label)
-        voice_combo = ttk.Combobox(voice_frame, values=[v[0] for v in initial_filtered], textvariable=voice_var, width=45, state="readonly")
+        voice_frame = Frame(edge_frame)
+        voice_frame.pack(fill="x", pady=2)
+        Label(voice_frame, text="Voice:").pack(side="left", padx=2)
+        voice_combo = ttk.Combobox(
+            voice_frame, values=[v[0] for v in initial_filtered], textvariable=voice_var, width=45, state="readonly"
+        )
         voice_combo.pack(side="left", padx=2)
-        set_enabled_when(voice_combo, enabled=(vars.ai_tts_enabled, True))
 
-        # Sync combobox selection back to vars.ai_tts_voice (store the actual voice ID, not the display label)
         def sync_voice(*_: object) -> None:
             chosen = voice_var.get()
             for label, vid in all_voice_labels:
                 if label == chosen:
                     vars.ai_tts_voice.set(vid)
                     return
-        voice_var.trace_add("write", sync_voice)
 
-        # Wire filter toggle to update dropdown
+        voice_var.trace_add("write", sync_voice)
         show_all_lang_var.trace_add("write", update_voice_list)
 
-        # Test voice button
-        def test_voice() -> None:
-            # Get current voice ID
+        # "Show all languages" checkbox
+        show_all_frame = Frame(edge_frame)
+        show_all_frame.pack(fill="x", pady=2)
+        show_all_check = tk.Checkbutton(show_all_frame, text="Show all languages", variable=show_all_lang_var)
+        show_all_check.pack(side="left", padx=2)
+
+        # Edge TTS test button
+        def test_edge_voice() -> None:
             chosen_label = voice_var.get()
             test_vid = None
             for label, vid in all_voice_labels:
@@ -304,46 +334,349 @@ class AIControllerTab(ScrollFrame):
             try:
                 import os
                 import tempfile
-                import subprocess
+                import edge_tts  # lazy: optional dep — a missing package shouldn't kill the test button
 
                 sample_text = "Hello gooner. Ready to get corrupted?"
                 fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
                 os.close(fd)
 
-                loop = asyncio.new_event_loop()
-                asyncio.set_event_loop(loop)
                 try:
-                    communicate = edge_tts.Communicate(sample_text, test_vid)
-                    loop.run_until_complete(communicate.save(tmp_path))
-                finally:
-                    loop.close()
+                    loop = asyncio.new_event_loop()
+                    asyncio.set_event_loop(loop)
+                    try:
+                        communicate = edge_tts.Communicate(sample_text, test_vid)
+                        loop.run_until_complete(communicate.save(tmp_path))
+                    finally:
+                        loop.close()
+                except Exception as e:
+                    from tkinter import messagebox
+                    messagebox.showerror("Edge TTS Test Failed", f"Synthesis failed:\n{e}")
+                    return
 
-                proc = subprocess.Popen(
-                    ["mpv", "--no-terminal", "--no-osc", tmp_path],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                proc.wait()
+                from audio_playback import play_audio_file, describe_playback_failure
 
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
+                played = play_audio_file(tmp_path)
+                if not played:
+                    from tkinter import messagebox
+                    messagebox.showerror("Edge TTS Test Failed", describe_playback_failure())
             except Exception as e:
                 from tkinter import messagebox
-                messagebox.showerror("TTS Test Failed", f"Could not play test voice:\n{e}")
+                messagebox.showerror("Edge TTS Test Failed", f"Could not play test voice:\n{e}")
             finally:
-                test_btn.configure(state="normal", text="Test Voice")
+                try:
+                    os.unlink(tmp_path)
+                except (OSError, NameError):
+                    pass
+                test_btn.configure(state="normal", text="Test Edge TTS")
 
-        test_btn = tk.Button(voice_frame, text="Test Voice", command=test_voice)
+        test_btn = tk.Button(voice_frame, text="Test Edge TTS", command=test_edge_voice)
         test_btn.pack(side="left", padx=2)
-        set_enabled_when(test_btn, enabled=(vars.ai_tts_enabled, True))
 
-        # "Show all languages" checkbox below the dropdown
-        show_all_frame = Frame(tts_section)
-        show_all_frame.pack(fill="x", pady=2)
-        show_all_check = tk.Checkbutton(show_all_frame, text="Show all languages", variable=show_all_lang_var)
-        show_all_check.pack(side="left", padx=2)
+        # Wire edge sub-section elements to ai_tts_enabled + ai_edge_tts_enabled
+        edge_elements = [voice_combo, show_all_check, test_btn]
+        for child in edge_elements:
+            set_enabled_when(child, enabled=[(vars.ai_tts_enabled, True), (vars.ai_edge_tts_enabled, True)])
+
+        # ── POCKET-TTS sub-section ──
+        pocket_frame = Frame(tts_section)
+        pocket_frame.pack(fill="x", padx=(10, 0), pady=(4, 0))
+        Label(pocket_frame, text="── Pocket-TTS (Local) ──", font=("", -1, "bold")).pack(anchor="w", pady=2)
+
+        # Info text: directory paths
+        from paths import Data
+        from pocket_tts_engine import BUILTIN_VOICES, PocketTTSEngine
+
+        voices_dir = Data.ROOT / "voices" / "pocket-tts"
+        clones_dir = voices_dir / "clones"
+        voices_dir.mkdir(parents=True, exist_ok=True)
+        clones_dir.mkdir(parents=True, exist_ok=True)
+
+        info_frame = Frame(pocket_frame)
+        info_frame.pack(fill="x", pady=2)
+
+        # Install-agnostic display: show paths relative to the repo root
+        # (edgeware/data/...) instead of the user's full install path, so
+        # the text is identical on Windows and Linux. as_posix() keeps
+        # forward slashes on Windows.
+        from paths import PATH
+        try:
+            rel_voices = voices_dir.relative_to(PATH.parent).as_posix()
+        except ValueError:
+            # Unusual install layout — fall back to the last path components
+            rel_voices = "/".join(voices_dir.parts[-3:])
+        rel_clones = f"{rel_voices}/clones"
+
+        info_label = Label(
+            info_frame,
+            text=(
+                f"Extra voices go in: {rel_voices}\n"
+                f"Clone samples (.wav) go in: {rel_clones}"
+            ),
+            fg="gray",
+            justify="left",
+            cursor="question_arrow",
+        )
+        info_label.pack(anchor="w", padx=2)
+        CreateToolTip(
+            info_label,
+            f"Full paths on this machine:\n"
+            f"  voices: {voices_dir}\n"
+            f"  clones: {clones_dir}",
+        )
+
+        # Voice source selector (builtin vs clone)
+        source_val = vars.ai_pocket_tts_voice_source.get() or "builtin"
+        if source_val not in ("builtin", "clone"):
+            source_val = "builtin"
+        source_var = StringVar(value=source_val)
+        source_frame = Frame(pocket_frame)
+        source_frame.pack(fill="x", pady=2)
+        Label(source_frame, text="Voice source:").pack(side="left", padx=2)
+        source_combo = ttk.Combobox(source_frame, values=["builtin", "clone"], textvariable=source_var, width=12, state="readonly")
+        source_combo.pack(side="left", padx=2)
+
+        def sync_voice_source(*_: object) -> None:
+            vars.ai_pocket_tts_voice_source.set(source_var.get())
+
+        source_var.trace_add("write", sync_voice_source)
+
+        # Built-in voice dropdown
+        builtin_voice_val = vars.ai_pocket_tts_builtin_voice.get() if vars.ai_pocket_tts_builtin_voice.get() else "alba"
+        builtin_voice_var = StringVar(value=builtin_voice_val)
+        builtin_frame = Frame(pocket_frame)
+        builtin_frame.pack(fill="x", pady=2)
+        Label(builtin_frame, text="Built-in voice:").pack(side="left", padx=2)
+        builtin_combo = ttk.Combobox(builtin_frame, values=BUILTIN_VOICES, textvariable=builtin_voice_var, width=30, state="readonly")
+        builtin_combo.pack(side="left", padx=2)
+
+        def sync_builtin_voice(*_: object) -> None:
+            vars.ai_pocket_tts_builtin_voice.set(builtin_voice_var.get())
+
+        builtin_voice_var.trace_add("write", sync_builtin_voice)
+
+        # Clone voice dropdown
+        def refresh_clone_list() -> list[str]:
+            return PocketTTSEngine.list_clone_voices()
+
+        clone_list = refresh_clone_list()
+        clone_val = vars.ai_pocket_tts_clone_voice.get() if vars.ai_pocket_tts_clone_voice.get() else ""
+        # Migrate legacy full-path values to basenames
+        if clone_val and (os.sep in clone_val or "/" in clone_val):
+            clone_val = os.path.basename(clone_val)
+            vars.ai_pocket_tts_clone_voice.set(clone_val)
+        clone_voice_var = StringVar(value=clone_val if clone_val in clone_list else "")
+        clone_frame = Frame(pocket_frame)
+        clone_frame.pack(fill="x", pady=2)
+        Label(clone_frame, text="Clone voice:").pack(side="left", padx=2)
+        clone_combo = ttk.Combobox(clone_frame, values=clone_list if clone_list else ["(none found)"], textvariable=clone_voice_var, width=30, state="readonly")
+        clone_combo.pack(side="left", padx=2)
+
+        def sync_clone_voice(*_: object) -> None:
+            chosen = clone_voice_var.get()
+            vars.ai_pocket_tts_clone_voice.set(chosen if chosen and chosen != "(none found)" else "")
+
+        clone_voice_var.trace_add("write", sync_clone_voice)
+
+        # Grey out the voice dropdowns based on the selected source
+        def apply_voice_source_state(*_: object) -> None:
+            if not (vars.ai_tts_enabled.get() and vars.ai_pocket_tts_enabled.get()):
+                return  # set_enabled_when owns the disabled visuals
+            src = source_var.get()
+            builtin_combo.configure(state="readonly" if src == "builtin" else "disabled")
+            clone_combo.configure(state="readonly" if src == "clone" else "disabled")
+
+        source_var.trace_add("write", apply_voice_source_state)
+        vars.ai_tts_enabled.trace_add("write", apply_voice_source_state)
+        vars.ai_pocket_tts_enabled.trace_add("write", apply_voice_source_state)
+        apply_voice_source_state()
+
+        # Refresh clone button
+        def refresh_clones() -> None:
+            new_list = refresh_clone_list()
+            clone_combo.configure(values=new_list if new_list else ["(none found)"])
+            if clone_voice_var.get() not in new_list:
+                clone_voice_var.set("")
+
+        refresh_btn = tk.Button(clone_frame, text="Refresh Clones", command=refresh_clones)
+        refresh_btn.pack(side="left", padx=2)
+
+        # Model download button + progress
+        model_status_var = StringVar()
+        model_status = PocketTTSEngine.model_status()
+        if model_status == "ok":
+            model_status_var.set("Model downloaded ✓")
+            status_color = "green"
+        elif model_status == "incomplete":
+            model_status_var.set("Model incomplete — re-download")
+            status_color = "orange"
+        else:
+            model_status_var.set("Not downloaded")
+            status_color = "gray"
+
+        download_btn_text = StringVar(value="Re-download" if model_status != "missing" else "Download Model")
+
+        download_frame = Frame(pocket_frame)
+        download_frame.pack(fill="x", pady=2)
+        Label(download_frame, text="Model:").pack(side="left", padx=2)
+        status_label = Label(download_frame, textvariable=model_status_var)
+        status_label.configure(fg=status_color)
+        status_label.pack(side="left", padx=2)
+
+        def download_model_action() -> None:
+            download_btn.configure(state="disabled", textvariable=download_btn_text)
+            status_label.configure(text="Downloading...", fg="orange")
+
+            engine = PocketTTSEngine()
+
+            def poll():
+                import time
+                time.sleep(0.5)
+                prog = engine.download_progress
+                status_label.configure(text=prog.status_text)
+                if prog.done:
+                    status_label.configure(fg="green")
+                    download_btn.configure(state="normal", textvariable=download_btn_text)
+                    return
+                if prog.error:
+                    # Show the real error (stall watchdog / network / disk) so a
+                    # failed download can't look like a silent no-op.
+                    status_label.configure(text=prog.status_text, fg="red")
+                    download_btn.configure(state="normal", textvariable=download_btn_text)
+                    return
+                pocket_frame.after(500, poll)
+
+            engine.download_model()
+            pocket_frame.after(500, poll)
+
+        download_btn = tk.Button(download_frame, textvariable=download_btn_text, command=download_model_action)
+        download_btn.pack(side="left", padx=2)
+
+        # Pocket-TTS test button (follows the voice source selector)
+        test_btn_text = StringVar(value="Test Voice")
+
+        def active_voice_label() -> str:
+            """Human-readable name of the voice the test button will use."""
+            if source_var.get() == "clone":
+                chosen = clone_voice_var.get()
+                if chosen and chosen != "(none found)":
+                    return chosen
+                return "no clone selected"
+            return builtin_voice_var.get() or "alba"
+
+        def update_test_label(*_: object) -> None:
+            test_btn_text.set(f"Test Voice ({active_voice_label()})")
+
+        source_var.trace_add("write", update_test_label)
+        builtin_voice_var.trace_add("write", update_test_label)
+        clone_voice_var.trace_add("write", update_test_label)
+        update_test_label()
+
+        def test_pocket_voice() -> None:
+            src = source_var.get()
+            chosen_builtin = builtin_voice_var.get()
+            chosen_clone = clone_voice_var.get()
+            if chosen_clone == "(none found)":
+                chosen_clone = ""
+
+            # Warn early if testing a clone that doesn't exist
+            if src == "clone" and not chosen_clone:
+                from tkinter import messagebox
+                messagebox.showwarning(
+                    "Pocket-TTS",
+                    "No clone voice selected. Place a .wav file in the clones folder, "
+                    "hit Refresh Clones, and pick it from the dropdown.",
+                )
+                return
+
+            test_btn_p.configure(state="disabled", textvariable=test_btn_text)
+            test_btn_text.set("Checking...")
+
+            # Check if model is downloaded (and actually present, not just a
+            # leftover repo folder from a failed download).
+            if PocketTTSEngine.model_status() != "ok":
+                from tkinter import messagebox
+                messagebox.showwarning(
+                    "Pocket-TTS",
+                    "Model not downloaded yet. Please download the model first "
+                    "(or re-download it if a previous attempt was incomplete).",
+                )
+                test_btn_p.configure(state="normal", textvariable=test_btn_text)
+                update_test_label()
+                return
+
+            from pocket_tts_engine import get_engine
+            from threading import Thread
+
+            engine = get_engine(
+                builtin_voice=chosen_builtin,
+                clone_voice=chosen_clone,
+                voice_source=src,
+            )
+
+            # Run download + load + synthesize + play all in a background thread
+            # so the Tk main thread never blocks.
+            result = {"done": False, "ok": False, "error": None}
+
+            def _run_test():
+                import tempfile
+                from audio_playback import play_audio_file, describe_playback_failure
+
+                # Pocket-TTS synthesizes WAV (not MP3) — use a .wav temp file so
+                # synthesize() writes straight to the final path with no rename.
+                fd, tmp_path = tempfile.mkstemp(suffix=".wav")
+                os.close(fd)
+                try:
+                    sample_text = "Hello gooner. Ready to get corrupted?"
+                    if engine.synthesize(sample_text, tmp_path):
+                        if play_audio_file(tmp_path):
+                            result["ok"] = True
+                        else:
+                            result["error"] = describe_playback_failure()
+                    else:
+                        result["error"] = "Synthesis failed. Check the log for details."
+                except Exception as e:
+                    result["error"] = str(e)
+                finally:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+                    result["done"] = True
+
+            Thread(target=_run_test, daemon=True).start()
+
+            def poll_test():
+                if not result["done"]:
+                    test_btn_text.set("Working… (download + synthesize)")
+                    pocket_frame.after(400, poll_test)
+                    return
+                if not result["ok"] and result["error"]:
+                    from tkinter import messagebox
+                    messagebox.showerror("Pocket-TTS Test Failed", result["error"])
+                test_btn_p.configure(state="normal", textvariable=test_btn_text)
+                update_test_label()
+
+            pocket_frame.after(400, poll_test)
+
+        test_btn_p = tk.Button(builtin_frame, textvariable=test_btn_text, command=test_pocket_voice)
+        test_btn_p.pack(side="left", padx=2)
+
+        # Wire pocket sub-section elements to ai_tts_enabled + ai_pocket_tts_enabled
+        pocket_elements = [source_combo, builtin_combo, clone_combo, refresh_btn, download_btn, test_btn_p]
+        for child in pocket_elements:
+            set_enabled_when(child, enabled=[(vars.ai_tts_enabled, True), (vars.ai_pocket_tts_enabled, True)])
+        # Re-apply source-based greying (set_enabled_when's initial reset
+        # overrides the combo states above)
+        apply_voice_source_state()
+
+        # Voice file entry (legacy, for manual path override)
+        pocket_file_frame = Frame(pocket_frame)
+        pocket_file_frame.pack(fill="x", pady=2)
+        Label(pocket_file_frame, text="Custom voice file path (overrides above):").pack(side="left", padx=2)
+        pocket_file_entry = Entry(pocket_file_frame, textvariable=vars.ai_pocket_tts_voice_file, width=40)
+        pocket_file_entry.pack(side="left", padx=2)
+        Label(pocket_file_frame, text="(path to a .wav/.mp3 voice sample)").pack(side="left", padx=2)
+        set_enabled_when(pocket_file_entry, enabled=[(vars.ai_tts_enabled, True), (vars.ai_pocket_tts_enabled, True)])
 
         # TTS frequency
         tts_freq_frame = Frame(tts_section)
@@ -369,7 +702,6 @@ class AIControllerTab(ScrollFrame):
 
         # Character card selector
         from character_cards import scan_character_directory
-        from paths import Data
 
         char_dir = Data.CHARACTERS
         if not char_dir.is_dir():
@@ -412,10 +744,13 @@ class AIControllerTab(ScrollFrame):
             char_preview_label.configure(text=desc)
         char_var.trace_add("write", update_char_preview)
 
-        # User description
-        user_desc_frame = Frame(char_section)
+        # Custom Prompt Injection (free-form text, injected into every AI prompt)
+        inject_section = ConfigSection(self.viewPort, "Custom Prompt Injection", "Free-form text injected verbatim into every AI prompt. Use it for anything — describe yourself (name, personality, preferences) or shape how you want the session to go. Leave blank if you don't need it.")
+        inject_section.pack()
+
+        user_desc_frame = Frame(inject_section)
         user_desc_frame.pack(fill="x", pady=2)
-        Label(user_desc_frame, text="About you (optional):").pack(side="left", padx=2)
+        Label(user_desc_frame, text="Custom prompt injection (optional):").pack(side="left", padx=2)
         user_desc_text = Text(user_desc_frame, height=3, width=40)
         user_desc_text.pack(side="left", padx=2, fill="both", expand=True)
         user_desc_text.insert("1.0", vars.ai_user_description.get())
@@ -426,7 +761,7 @@ class AIControllerTab(ScrollFrame):
         user_desc_text.bind("<KeyRelease>", lambda _: sync_user_desc())
 
         # User Descriptors section (for TTS personalization)
-        desc_section = ConfigSection(self.viewPort, "TTS Personalization", "Physical descriptors and nicknames. Leave as 'Not set' to skip that descriptor entirely.")
+        desc_section = ConfigSection(self.viewPort, "TTS Personalization", "Physical descriptors and nicknames. Pick a value for each part — 'none' if you don't have one. The AI is told exactly what the user has, so it always uses the right body parts.")
         desc_section.pack()
 
         # Descriptor dropdowns
@@ -434,13 +769,15 @@ class AIControllerTab(ScrollFrame):
         desc_row.pack()
 
         sex_options = ["not_set", "boy", "girl"]
-        cock_options = ["not_set", "small", "medium", "large"]
-        testicle_options = ["not_set", "small", "medium", "large"]
+        cock_options = ["not_set", "none", "small", "medium", "large", "huge"]
+        testicle_options = ["not_set", "none", "small", "medium", "large", "huge"]
+        pussy_options = ["not_set", "none", "tight", "loose", "gaping"]
         breast_options = ["not_set", "none", "small", "perky", "large", "massive"]
 
         sex_var = StringVar(value=vars.user_sex.get() if vars.user_sex.get() else "not_set")
         cock_var = StringVar(value=vars.user_cock_size.get() if vars.user_cock_size.get() else "not_set")
         testicle_var = StringVar(value=vars.user_testicle_size.get() if vars.user_testicle_size.get() else "not_set")
+        pussy_var = StringVar(value=vars.user_pussy.get() if vars.user_pussy.get() else "not_set")
         breast_var = StringVar(value=vars.user_breast_size.get() if vars.user_breast_size.get() else "not_set")
 
         def make_dropdown(parent: Frame, label: str, options: list, var: StringVar, setting_var: StringVar, row: int, col: int) -> None:
@@ -455,7 +792,8 @@ class AIControllerTab(ScrollFrame):
         make_dropdown(desc_row, "Sex:", sex_options, sex_var, vars.user_sex, 0, 0)
         make_dropdown(desc_row, "Cock size:", cock_options, cock_var, vars.user_cock_size, 0, 2)
         make_dropdown(desc_row, "Testicle size:", testicle_options, testicle_var, vars.user_testicle_size, 1, 0)
-        make_dropdown(desc_row, "Breast size:", breast_options, breast_var, vars.user_breast_size, 1, 2)
+        make_dropdown(desc_row, "Pussy:", pussy_options, pussy_var, vars.user_pussy, 1, 2)
+        make_dropdown(desc_row, "Breast size:", breast_options, breast_var, vars.user_breast_size, 2, 0)
 
         # Enable/disable descriptors based on AI enabled
         for child in desc_row.grid_slaves():
@@ -496,5 +834,3 @@ class AIControllerTab(ScrollFrame):
             "Early levels start gentle (low popup rates, long delays).\n"
             "Later levels ramp up videos/audio.")
         levels_ref.pack()
-
-

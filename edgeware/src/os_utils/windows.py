@@ -26,13 +26,19 @@ from pathlib import Path
 from tkinter import Toplevel
 
 import mpv
+import pywintypes
 import win32com.client
 from paths import PATH, CustomAssets, Process
 
+# Launchers for each process. Since the venv change these are the committed
+# .bat launchers (config.bat / edgeware.bat / panic.bat), which invoke the
+# .venv's python.exe (console window, real sys.stderr so HF/tqdm downloads
+# work). Task Scheduler / shortcuts can run .bat files directly
+# (Windows auto-invokes cmd.exe for them).
 PYW = {
-    Process.CONFIG: PATH / "config.pyw",
-    Process.MAIN: PATH / "edgeware.pyw",
-    Process.PANIC: PATH / "panic.pyw",
+    Process.CONFIG: PATH / "config.bat",
+    Process.MAIN: PATH / "edgeware.bat",
+    Process.PANIC: PATH / "panic.bat",
 }
 
 
@@ -192,4 +198,12 @@ def delete_schedule() -> None:
     scheduler = win32com.client.Dispatch("Schedule.Service")
     scheduler.Connect()
     root_folder = scheduler.GetFolder("\\")
+    # The task may not exist (fresh install / never scheduled / manually
+    # removed). GetTask raises pywintypes.com_error if it's missing — in that
+    # case there's nothing to delete, so just return.
+    try:
+        root_folder.GetTask("Edgeware++")
+    except pywintypes.com_error:
+        logging.info("delete_schedule: no 'Edgeware++' task to delete")
+        return
     root_folder.DeleteTask("Edgeware++", 0)

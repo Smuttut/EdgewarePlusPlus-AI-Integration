@@ -39,7 +39,28 @@ def init_logging(filename: str) -> str:
     log_time = time.asctime().replace(" ", "_").replace(":", "-")
     log_file = f"{log_time}-{filename}.txt"
 
-    handlers = [logging.StreamHandler(stream=sys.stdout), logging.FileHandler(filename=Data.LOGS / log_file)]
+    # Windows console defaults to cp1252, which can't encode UTF-8 log chars
+    # (→, —, ━, ≥). Reconfigure the console streams to UTF-8 with a fallback so
+    # a stray character can never crash a log line. errors="replace" turns any
+    # still-unencodable char into "?" instead of raising UnicodeEncodeError.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
+        except Exception:
+            pass  # Non-text stream (e.g. pythonw) or already reconfigured
+
+    # Also set the console code page to UTF-8 on Windows so the glyphs actually
+    # render (instead of showing as "?"). Cosmetic — the reconfigure above already
+    # stops the crashes.
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+        except Exception:
+            pass
+
+    handlers = [logging.StreamHandler(stream=sys.stdout), logging.FileHandler(filename=Data.LOGS / log_file, encoding="utf-8")]
     for handler in handlers:
         handler.setFormatter(RedactUsernameFormatter("%(levelname)s:%(message)s"))
 

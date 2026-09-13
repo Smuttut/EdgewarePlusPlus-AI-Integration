@@ -147,7 +147,12 @@ def timed(root: Tk, settings: Settings, pack: Pack, state: State) -> None:
     root.after(settings.corruption_time, lambda: timed(root, settings, pack, state))
 
 
-def popup(settings: Settings, pack: Pack, state: State) -> None:
+def popup(settings: Settings, pack: Pack, state: State, ai_owns_levels: bool = False) -> None:
+    if ai_owns_levels:
+        # Dynamic mode: the XP system is the only level clock — the popup-count
+        # trigger would advance levels out-of-band (no floor, no level config, no
+        # XP reset). Suppress the observer entirely.
+        return
     previous_popup_number = 0
 
     def observer() -> None:
@@ -164,15 +169,18 @@ def popup(settings: Settings, pack: Pack, state: State) -> None:
     state._popup_number.attach(observer)
 
 
-def launch(settings: Settings, pack: Pack, state: State) -> None:
+def launch(settings: Settings, pack: Pack, state: State, ai_owns_levels: bool = False) -> None:
     if Data.CORRUPTION_LAUNCHES.is_file():
         with open(Data.CORRUPTION_LAUNCHES, "r+") as f:
             launches = int(f.readline())
 
             state.corruption_launches_number = launches
-            for i in range(len(pack.corruption_levels)):
-                if launches >= (settings.corruption_launches * i):
-                    update_corruption_level(settings, pack, state)
+            if not ai_owns_levels:
+                # Dynamic mode: the XP system is the only level clock — the
+                # launch-count trigger would advance levels out-of-band.
+                for i in range(len(pack.corruption_levels)):
+                    if launches >= (settings.corruption_launches * i):
+                        update_corruption_level(settings, pack, state)
 
             f.seek(0)
             f.write(str(launches + 1))
@@ -192,19 +200,30 @@ def handle_corruption(root: Tk, settings: Settings, pack: Pack, state: State) ->
     if settings.corruption_purity:
         state.corruption_level = len(pack.corruption_levels)
 
+    # AI dynamic-corruption mode: the XP system (ai_controller) is the ONLY clock
+    # that advances state.corruption_level. The vanilla trigger (Timed/Popup/Launch)
+    # would otherwise advance levels out-of-band (no floor applied, no level config,
+    # no XP reset), desyncing the bar. Keep the initial level-0 application (mood
+    # pool + wallpaper/theme) and the Script trigger's script, but suppress the
+    # vanilla level clock. Pack mode (dynamic off) and AI-off keep vanilla behavior.
+    ai_owns_levels = settings.ai_enabled and settings.ai_dynamic_corruption
+
     pack.active_moods = MoodSet()
-    pack.get_active_moods = lambda: fade(settings, pack, state)
+    pack.get_active_moods = (
+        (lambda: pack.active_moods) if ai_owns_levels else (lambda: fade(settings, pack, state))
+    )
 
     match settings.corruption_trigger:
         case "Timed":
             apply_corruption_level(settings, pack, state)
-            state.corruption_time_start = time.time()
-            root.after(settings.corruption_time, lambda: timed(root, settings, pack, state))
+            if not ai_owns_levels:
+                state.corruption_time_start = time.time()
+                root.after(settings.corruption_time, lambda: timed(root, settings, pack, state))
         case "Popup":
             apply_corruption_level(settings, pack, state)
-            popup(settings, pack, state)
+            popup(settings, pack, state, ai_owns_levels)
         case "Launch":
-            launch(settings, pack, state)
+            launch(settings, pack, state, ai_owns_levels)
         case "Script":
             apply_corruption_level(settings, pack, state)
         case _:

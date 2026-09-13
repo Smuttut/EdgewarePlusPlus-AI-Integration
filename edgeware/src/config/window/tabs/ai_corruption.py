@@ -101,13 +101,25 @@ class AICorruptionTab(ScrollFrame):
         _make_int_entry(caps_section, "Moving chance cap (%):", vars.ai_corruption_moving_cap, hint="(default: 10)", enabled_var=vars.ai_enabled)
 
         # --- XP System ---
-        xp_section = ConfigSection(self.viewPort, "XP System", "Controls how much XP you earn per turn from simply existing. Higher values = faster corruption progression from idle time alone.")
+        xp_section = ConfigSection(self.viewPort, "XP System", "Controls how much XP you earn per turn from simply existing, and how XP thresholds scale as you level up. Higher XP per turn = faster corruption progression. Escalation mode controls whether thresholds stay flat or grow exponentially. Growth factor (1-30) controls how steep the curve is — higher = harder to level up at late levels.")
         xp_section.pack()
 
         _make_int_entry(xp_section, "XP per turn (hundredths):", vars.ai_xp_time_per_turn, hint="(default: 50 = .5 XP/turn)", enabled_var=vars.ai_enabled)
+        _make_int_entry(xp_section, "Growth factor (%):", vars.ai_xp_growth_factor, hint="(default: 12, 1-30)", enabled_var=vars.ai_enabled)
+        _make_int_entry(xp_section, "Spam close XP (% of threshold):", vars.ai_xp_spam_close_pct, hint="(default: 20, 0-100, 0 = disable)", enabled_var=vars.ai_enabled)
+
+        # Escalation mode dropdown
+        mode_frame = Frame(xp_section)
+        mode_frame.pack(fill="x", pady=2)
+        Label(mode_frame, text="Escalation mode:").pack(side="left", padx=2)
+        mode_var = tk.StringVar(value=vars.ai_xp_escalation_mode.get())
+        mode_menu = tk.OptionMenu(mode_frame, mode_var, "flat", "escalating")
+        mode_menu.pack(side="left", padx=2)
+        Label(mode_frame, text="(default: escalating)").pack(side="left", padx=2)
+        vars.ai_xp_escalation_mode = mode_var
 
         # --- Buttonless Burst ---
-        burst_section = ConfigSection(self.viewPort, "Buttonless Burst", "When you spam-close popups, there's a chance a buttonless burst triggers automatically — removing close buttons and making popups unclickable. Set auto-trigger to 0 to disable (AI can still trigger it).")
+        burst_section = ConfigSection(self.viewPort, "Buttonless Burst", "When you spam-close popups, there's a chance a buttonless burst triggers automatically — removing close buttons and making popups unclickable. Set auto-trigger to 0 to disable.")
         burst_section.pack()
 
         _make_int_entry(burst_section, "Auto-trigger chance on spam close (%):", vars.ai_buttonless_burst_chance, hint="(default: 25)", enabled_var=vars.ai_enabled)
@@ -153,6 +165,9 @@ class AICorruptionTab(ScrollFrame):
         "aiCorruptionMovingCap",
         "aiCorruptionSpecialStartOffset",
         "aiXpTimePerTurn",
+        "aiXpEscalationMode",
+        "aiXpGrowthFactor",
+        "aiXpSpamClosePct",
         "aiButtonlessBurstChance",
         "aiButtonlessBurstTurns",
         "aiButtonlessBurstsPerLevel",
@@ -180,6 +195,9 @@ class AICorruptionTab(ScrollFrame):
         "aiCorruptionMovingCap": 10,
         "aiCorruptionSpecialStartOffset": 2,
         "aiXpTimePerTurn": 50,
+        "aiXpEscalationMode": "escalating",
+        "aiXpGrowthFactor": 12,
+        "aiXpSpamClosePct": 20,
         "aiButtonlessBurstChance": 25,
         "aiButtonlessBurstTurns": 15,
         "aiButtonlessBurstsPerLevel": 1,
@@ -208,6 +226,9 @@ class AICorruptionTab(ScrollFrame):
         "aiCorruptionMovingCap": "ai_corruption_moving_cap",
         "aiCorruptionSpecialStartOffset": "ai_corruption_special_start_offset",
         "aiXpTimePerTurn": "ai_xp_time_per_turn",
+        "aiXpEscalationMode": "ai_xp_escalation_mode",
+        "aiXpGrowthFactor": "ai_xp_growth_factor",
+        "aiXpSpamClosePct": "ai_xp_spam_close_pct",
         "aiButtonlessBurstChance": "ai_buttonless_burst_chance",
         "aiButtonlessBurstTurns": "ai_buttonless_burst_turns",
         "aiButtonlessBurstsPerLevel": "ai_buttonless_bursts_per_level",
@@ -267,7 +288,10 @@ class AICorruptionTab(ScrollFrame):
                 errors.append(f"Missing var for key: {key}")
                 continue
             try:
-                var.set(int(value))
+                if key == "aiXpEscalationMode":
+                    var.set(str(value))
+                else:
+                    var.set(int(value))
             except (ValueError, TypeError):
                 errors.append(f"Invalid value for {key}: {value}")
 

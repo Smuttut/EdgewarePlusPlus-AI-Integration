@@ -94,4 +94,4 @@ class ImagePopup(Popup):
     def close(self, silent: bool = False) -> None:
         if hasattr(self, "player"):
             self.player.close()
-        super().close()
+        super().close(silent=silent)

@@ -25,7 +25,7 @@ if __name__ == "__main__":
     try:
         from ctypes import windll
 
-        windll.shcore.SetProcessDpiAwareness(0)  # Tell Windows that you aren't DPI aware.
+        windll.shcore.SetProcessDpiAwareness(2)  # Per-monitor DPI aware (prevents bitmap-stretching on high-resolution displays)
     except Exception:
         pass  # Fails on non-Windows systems or if shcore is not available
 

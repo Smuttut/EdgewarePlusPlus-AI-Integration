@@ -166,6 +166,9 @@ cython_debug/
 edgeware/config.sh
 edgeware/edgeware.sh
 edgeware/panic.sh
+# Legacy generated .pyw launchers (older setup versions) — superseded by the
+# committed .bat launchers (config.bat / edgeware.bat / panic.bat), which are
+# tracked in git.
 edgeware/config.pyw
 edgeware/edgeware.pyw
 edgeware/panic.pyw

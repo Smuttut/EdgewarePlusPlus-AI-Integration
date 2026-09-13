@@ -24,10 +24,9 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 from typing import Any
 
-import edge_tts
 import urllib.error
 import urllib.request
 from config.settings import Settings
@@ -322,14 +321,29 @@ VISION_PRE_ANALYSIS_PROMPT = """Analyze this image and rate its sexual explicitn
 7-9: Explicit / hot — full nudity, aroused expressions, active poses
 10-12: Intense / heavy — extreme poses, goon aesthetic, obscene, overwhelming
 
-Consider: visible body parts, clothing state, pose intensity, expression, atmosphere, goon aesthetic.
+This image belongs to the "{mood_name}" mood — the mood name hints at what this mood is about; look for that if you see it, but judge what you actually see.
 
-Return ONLY a JSON object like: {"intensity": N, "description": "...", "tags": ["tag1", "tag2"]}"""
+Describe it the way a porn description would: raw explicit terms (pussy, tits, cock, cunt, ass, cum, fur, perky, jizz, etc.) for what is shown — the body parts, the acts/positions, the fetish elements, the subject type (2D/anime girls, furry, 3D, real, etc.), and the art style/medium (photorealistic, anime/cartoon, 3D render, pixel art). No vague "curves / outfit / fabric" language.
 
-VISION_FORCED_VIEW_PROMPT = """You are running a jerk-off session for the user. Analyze this image and describe what's sexy, straining, or visually striking about it. Be teasing, lewd, and immersive — like you're making the user admire it.
+For clothing: never name the specific outfit seen (every popup wears something different). Describe how slutty it is — how much skin shows, how tight it fits, what is straining or pressing against the body. Report height and build only as you can actually see them; state a build trait only if the relevant area is visible. Exaggerated proportions are not a build: a large bust covering the midsection is "big tits", not "chubby" — don't infer chubby or fat from size, volume, or from what the bust, pose, or framing obscures. Only report a build if visible body fat is actually shown.
 
-Return ONLY a JSON object like: {"comment": "Look at those blue breasts~ I bet you're leaking just staring at them~", "focus": "blue breasts, teasing"}"""
+Return ONLY a JSON object like: {{"intensity": N, "description": "<a detailed explicit description of the explicit content, as long as needed>", "sexual_focus": "<2-5 words: the explicit core>", "tags": ["<3-6 tags: explicit content, subject type, medium/art style, fetish elements, positions>"]}}"""
 
+VISION_MOOD_THEME_PROMPT = """You are profiling a mood in a popup goon pack.
+Mood name: {mood_name}
+Collected image tags: {tags}
+Collected explicit image descriptions: {descriptions}
+Collected sexual focuses (one short phrase per sampled image): {focuses}
+
+Write an explicit theme summary of this mood — as much useful detail as the samples support. It must capture: subject type (2D/anime girls, furry, 3D, real, etc.), the medium if notable, and the explicit sexual focus (raw porn terms — tits, pussy, breeding, rough, etc.). No vague "curves / outfit / fabric" language. The mood name is the pack author's own summary of what makes this mood this mood — if the samples confirm the trait it names (height, build, clothing, exposure, a fetish), the theme must keep it and extend it with explicit detail. Don't just repeat the mood name literally.
+
+GENERALIZATION RULE: the samples are a random slice of the mood, not the whole mood. Drop a one-off detail that only appears in a single sampled image (a hair color, a specific character). A trait the mood name names is author-confirmed — include it on light sample confirmation.
+
+DISTINCTION RULE: whatever makes this mood distinct from other moods must survive in the theme. If the mood is about clothing, convey how slutty the outfits are (skin shown, straining, pressing) — do not collapse to a generic subject + tits. If it is about exposure, convey the explicit exposure directly.
+
+BUILD DISAGREEMENT RULE: if individual descriptions disagree on build (one says chubby, others don't, or the build is obscured by a large bust or pose), the build is not confirmed — describe proportions explicitly (e.g. "large bust") instead of settling on a build label.
+
+Return ONLY a JSON object like: {{"theme": "<the explicit theme summary>"}}"""
 
 DEFAULT_SYSTEM_PROMPT = """You are an AI controller for Edgeware++, a popup goon program.
 Your job is to control the experience by adjusting dials and triggering actions.
@@ -350,7 +364,7 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 - {"action": "close_popups", "params": {}} - Close all open popups
 - {"action": "start_buttonless_burst", "params": {"duration_turns": 25}} - Disable close buttons AND popup clicking for ~90 seconds, then close all popups with TTS tease. Use when user is spam-closing.
 - {"action": "spawn_prompt", "params": {"text": "Your degrading prompt here~"}} - Spawn a custom prompt popup. Use rarely (every 6-8 turns). Keep it short.
-- {"action": "set_caption", "params": {"text": "Your custom caption~"}} - Write a custom caption based on existing captions + user behavior. Lasts 10 turns.
+- {"action": "set_caption", "params": {"text": "Your custom caption~"}} - Write a custom caption ABOUT THE USER as a DIRECT COMMAND to them (imperative, second person — what to do with their own body right now, explicit + degrading). If an active mood theme is given, put it at the END as the thing they do it to (their content/fantasy — never describe the image, no fabric/curves/outfit talk). Start on the action, end on the target, never trail off. Match the user's sex/anatomy. MAX 12 words — it renders on top of popups. Lasts 10 turns.
 - {"action": "forced_view", "params": {}} - Pick a random image from the active mood, analyze it with vision, spawn an oversized popup (40-70% screen) with no close button, and speak a teasing TTS line about it. The popup auto-destroys after a set duration. Use this to force the user to admire a specific image.
 - {"action": "forced_speak", "params": {"text": "..."}} - A short teasing voice line tailored to the user's current state, corruption level, and physical descriptors. Include this every ~8 turns to keep the user engaged. Make it lewd, personalized, and in character.
 - {"action": "wait", "params": {}} - Do nothing this turn
@@ -471,13 +485,39 @@ Match descriptors to what the user set:
 - At level 1, change settings at most once every 4 turns to let the popups breathe
 - Use level 8 (clear screen) strategically — it's a tease before the burst at level 9
 - Use spawn_prompt rarely (every 6-8 turns), keep prompts short and degrading
-- Use set_caption to write custom captions based on existing captions + user behavior
+- Use set_caption to write custom captions ABOUT THE USER as DIRECT COMMANDS (imperative, second person, explicit + degrading, max 12 words; mood theme = the thing they do it to, put last, never image description)
 
 Return ONLY a JSON array of actions, nothing else. Keep it to 2-5 actions per turn."""
 
 
 class AIController:
     """Controls Edgeware++ via an OpenAI-compatible API endpoint."""
+
+    @property
+    def pack_mode(self) -> bool:
+        """Pack mode: dynamic corruption OFF means the pack's own corruption.json
+        is the single source of truth for levels, moods, and settings. The vanilla
+        trigger (Timed/Popup/Launch/Script) advances levels and apply_corruption_level
+        applies the pack's per-level settings + moods. Our AI layer (TTS, forced view,
+        moods-driven popups) rides on top unchanged."""
+        return not self.settings.ai_dynamic_corruption
+
+    def _normalize_floors_to_pack(self) -> None:
+        """In pack mode, make corruption_floors cover every pack level (1..N) so
+        floor references never KeyError. Missing levels fall back to the last
+        generated floor; floors beyond the pack's level count are dropped. Also
+        sets max_corruption_level to the pack's level count and re-clamps the
+        current level."""
+        n = len(self.pack.corruption_levels)
+        if not n:
+            return
+        last = self.corruption_floors.get(max(self.corruption_floors, default=0), {})
+        for lvl in range(1, n + 1):
+            if lvl not in self.corruption_floors:
+                self.corruption_floors[lvl] = dict(last)
+        self.corruption_floors = {k: v for k, v in self.corruption_floors.items() if k <= n}
+        self.max_corruption_level = n
+        self.state.corruption_level = max(1, min(self.state.corruption_level, self.max_corruption_level))
 
     def _generate_initial_floors(self):
         """Generate initial corruption floors."""
@@ -490,15 +530,22 @@ class AIController:
         self.max_corruption_level = len(self.corruption_floors)
         self.state.corruption_level = max(1, min(self.state.corruption_level, self.max_corruption_level))
         current = self.state.corruption_level
-        self.settings.ai_turn_delay = self.corruption_floors[current]["delay_ms"]
+        if self.pack_mode:
+            # Pack mode: floors are only used as safe fallbacks for floor
+            # references — the pack's corruption.json owns the path. Re-normalize
+            # to the pack's level count and keep the static turn delay.
+            self._normalize_floors_to_pack()
+        else:
+            self.settings.ai_turn_delay = self.corruption_floors[current]["delay_ms"]
         logging.info(f"Regenerated floors: {self.max_corruption_level} levels (was {old_len})")
 
         # Re-sync with pack
         if self.settings.ai_dynamic_corruption:
             self._sync_dynamic_to_pack()
 
-        # Generate level config for the starting level (async)
-        Thread(target=self._generate_level_config, args=(current,), daemon=True).start()
+        # Generate level config for the starting level (async) — dynamic mode only
+        if not self.pack_mode:
+            Thread(target=self._generate_level_config, args=(current,), daemon=True).start()
 
         # ─── Sync methods for dynamic vs pack corruption ───
 
@@ -551,6 +598,13 @@ class AIController:
     def _generate_level_config(self, level: int) -> None:
         """Generate corruption config for a specific level via AI (one call per level).
         Runs asynchronously — waits for main AI turn lock before calling API."""
+        if self.pack_mode:
+            # Pack mode: no per-level AI config calls — the pack's own
+            # corruption.json settings are applied by the vanilla
+            # apply_corruption_level. Marking the level configured so we never
+            # call the API for it.
+            self._configured_levels.add(level)
+            return
         if level in self._configured_levels:
             return
 
@@ -573,8 +627,12 @@ class AIController:
                     f"  - {mood_name}: intensity {data.get('final_intensity', 'N/A')}/12, "
                     f"{data.get('image_count', 0)} images, {data.get('video_count', 0)} videos, "
                     f"{data.get('audio_count', 0)} audio, {data.get('hypno_count', 0)} hypno, "
-                    f"{data.get('caption_count', 0)} captions\n"
+                    f"{data.get('caption_count', 0)} captions"
                 )
+                theme = data.get("theme", "").strip()
+                if theme:
+                    mood_summary += f" — theme: {theme}"
+                mood_summary += "\n"
 
         # Character card info
         card = self.character_card
@@ -614,6 +672,28 @@ class AIController:
         elif override_state == "cumming":
             override_msg = f"\nUser state: Actively cumming right now! (Level {level} of {self.max_corruption_level}.)"
 
+        # Caption instruction — steer the caption to reference the active mood's
+        # content (theme), not a generic "for this level" line. Uses the level
+        # floor's active mood so the caption matches what the user will see.
+        floor_mood_theme = ""
+        for fm in (floor.get("active_moods") or []):
+            t = self.pre_analysis_cache.get(fm, {}).get("theme", "").strip()
+            if t:
+                floor_mood_theme = t
+                break
+        if getattr(self.settings, "ai_vision_mood_themes", 1) and floor_mood_theme:
+            caption_instruction = (
+                f'  "caption": "A short caption ABOUT THE USER — written as a DIRECT COMMAND to them (imperative, second person): '
+                f'tell them what to do with their own body right now, and put the active mood theme ({floor_mood_theme}) '
+                f'at the END as the thing they do it to (their content/fantasy, NEVER the image — no fabric/curves/outfit talk). '
+                f'Explicit + degrading; start on the action, END ON THE TARGET, never trail off mid-phrase. '
+                f'Fresh angle each time (what they are doing, a degrading pet name, how long they have been at it, what is coming); '
+                f"never the same sentence skeleton twice. Match the user's sex and anatomy given above. MAX 12 words — it renders on top of popups.~"
+                "\n"
+            )
+        else:
+            caption_instruction = '  "caption": "A short caption for this level — a DIRECT COMMAND to the user (imperative, second person): what to do with their own body right now; explicit + degrading; end on the target, never trail off~ (max 12 words — it renders on top of popups)"\n'
+
         prompt = (
             f"You are {char_name}, controlling a masturbation session.\n"
             f"{char_persona}\n\n"
@@ -621,6 +701,7 @@ class AIController:
             f"User: sex={user_sex}, cock={user_cock_size}, testicles={user_testicle_size}, breasts={user_breast_size}.\n"
             f"Nicknames: {user_nicknames}{override_msg}\n\n"
             f"User behavior: close_rate={close_rate}, spam_closing={is_spam}, leaving_popups={is_leaving}, idle={idle_secs}s\n\n"
+            f"{self._recently_said_block()}"
             f"Mood intensity rankings (lowest to highest):\n{mood_summary}\n"
             f"Floor minimums for level {level}: popupMod≥{floor.get('popupMod', 0)}, "
             f"vidMod≥{floor.get('vidMod', 0)}, audioMod≥{floor.get('audioMod', 0)}, "
@@ -643,7 +724,7 @@ class AIController:
             f'  "panicDisabled": true/false\n'
             f'  "theme": "Original" or "Goth"\n'
             f'  "active_moods": ["mood1", "mood2"] (which moods to activate)\n'
-            f'  "caption": "A short caption for this level~"\n'
+            f"{caption_instruction}"
             f'  "speak": "A short teasing line about this level~"\n'
             f"Make settings meet or exceed the floor minimums."
         )
@@ -706,8 +787,19 @@ class AIController:
         self.settings.audio_chance = max(config.get("audioMod", 0), floor.get("audioMod", 0))
         self.settings.prompt_chance = min(max(config.get("promptMod", 2), floor.get("promptMod", 0)), 3)
         self.settings.subliminal_chance = config.get("capPopChance", floor.get("capPopChance", 0))
-        self.settings.denial_chance = max(config.get("denialChance", 0), floor.get("denialChance", 0))
-        self.settings.hypno_chance = max(config.get("hypnoChance", 0), floor.get("hypnoChance", 0))
+        # Denial/hypno are EXACT per-level values keyed on special_type, not "AI can exceed"
+        # floors — max() ratcheted a special level's 100% forward into the next level.
+        # Setting directly from special_type allows lowering (denial→hypno/normal resets to 0).
+        special_type = floor.get("special_type", "normal")
+        if special_type == "denial":
+            self.settings.denial_chance = 100
+            self.settings.hypno_chance = 0
+        elif special_type == "hypno":
+            self.settings.hypno_chance = 100
+            self.settings.denial_chance = 0
+        else:  # normal
+            self.settings.denial_chance = 0
+            self.settings.hypno_chance = max(config.get("hypnoChance", 0), floor.get("hypnoChance", 0))
         self.settings.notification_chance = max(config.get("notificationChance", 0), floor.get("notificationChance", 0))
         self.settings.moving_chance = min(max(config.get("movingChance", 0), floor.get("movingChance", 0)), 10)
         self.settings.video_volume = max(config.get("videoVolume", 40), floor.get("videoVolume", 40))
@@ -746,8 +838,11 @@ class AIController:
         elif floor.get("active_moods"):
             self.pack.active_moods = set(floor["active_moods"])
 
-        # Caption — inject into active moods so it appears in popups
-        caption = config.get("caption", "")
+        # Caption — inject into active moods so it appears in popups.
+        # Hard 12-word cap: an overly chatty caption would cover half the popups.
+        caption = " ".join(str(config.get("caption", "")).split()[:12])
+        if caption:
+            self._recent_captions.append(caption)  # rolling anti-repetition memory
         if caption and self.settings.ai_captions_enabled:
             # Remove previous AI caption from active moods (if any)
             for mood in self.pack.index.moods:
@@ -779,7 +874,7 @@ class AIController:
         elif special == "hypno" and self.settings.ai_tts_enabled:
             hypno_lines = [
                 "Your eyes are glazing over~ Just drool and stare at the popups~",
-                "Hypnotized~ You don't need to think anymore, just jerk off and zone out~",
+                "Hypnotized~ You don't need to think anymore, just masturbate and zone out~",
                 "That's it~ Let the images swirl in your head and just drool~",
             ]
             self._enqueue_tts(random.choice(hypno_lines))
@@ -829,10 +924,13 @@ class AIController:
         self._forced_view_playing: bool = False
         self._tts_lock = Lock()
         self._tts_playing = False
+        self._tts_active_count = 0  # audio sources currently playing (worker + forced view)
+        self._tts_active_lock = Lock()
         self._tts_counter = 0
         self._tts_frequency = self.settings.ai_forced_tts_frequency or FORCED_TTS_FREQUENCY
         self._last_tts_time = 0.0
         self._spoken_lines: deque[str] = deque(maxlen=6)  # Dedup: track last 6 spoken lines
+        self._recent_captions: deque[str] = deque(maxlen=5)  # Rolling: last 5 captions (anti-samey)
 
         # Start single persistent TTS play loop thread
         Thread(target=self._tts_play_loop, daemon=True).start()
@@ -851,6 +949,9 @@ class AIController:
 
         # Moving popup tracking — did we already speak about moving?
         self._moving_speaking = False
+
+        # Pack-mode level-up announcement tracking (prompt-based TTS)
+        self._last_announced_level = self.state.corruption_level
 
         # Forced view tracking
         self._forced_view_turns_since_last = 0
@@ -872,15 +973,28 @@ class AIController:
             # Replace pack's corruption levels with our dynamic floors
             self._sync_dynamic_to_pack()
         else:
-            # Trim our floors to match the pack's level count
-            self._sync_pack_to_dynamic()
+            # Pack mode: the pack's own corruption.json is the source of truth.
+            # Normalize our floors to cover the pack's level count (so floor
+            # references stay safe) but do NOT sync them into the pack.
+            self._normalize_floors_to_pack()
 
         start_level = max(1, min(self.state.corruption_level, self.max_corruption_level))
-        self.settings.ai_turn_delay = self.corruption_floors[start_level]["delay_ms"]
-        logging.info(f"Starting corruption level: {self.state.corruption_level}, initial delay: {self.settings.ai_turn_delay}ms")
+        if self.pack_mode:
+            # Keep the user's configured static turn delay — the pack's corruption
+            # path owns the pacing, not our floors. aiTurnDelay is a runtime-only
+            # config key (not in the schema), so read it from the raw config.
+            static_delay = int(getattr(self.settings, "config", {}).get("aiTurnDelay", 3000))
+            self.settings.ai_turn_delay = static_delay
+            logging.info(f"Pack corruption mode: using pack's {self.max_corruption_level} levels, delay={self.settings.ai_turn_delay}ms (static)")
+        else:
+            self.settings.ai_turn_delay = self.corruption_floors[start_level]["delay_ms"]
+            logging.info(f"Starting corruption level: {self.state.corruption_level}, initial delay: {self.settings.ai_turn_delay}ms")
 
         logging.info(f"AI Controller initialized: {len(self.available_images)} images, {len(self.available_videos)} videos, {len(self.available_audio)} audio, {len(self.available_moods)} moods")
-        logging.info(f"Dynamic corruption levels: {self.max_corruption_level} (based on {len(self.available_moods)} moods)")
+        if self.pack_mode:
+            logging.info(f"Corruption: pack mode — {self.max_corruption_level} levels from pack's corruption.json (vanilla trigger advances)")
+        else:
+            logging.info(f"Dynamic corruption levels: {self.max_corruption_level} (based on {len(self.available_moods)} moods)")
 
         # Run pre-analysis if vision is enabled AND we're at Level 1
         if self.settings.ai_vision_enabled and self.settings.ai_vision_pre_analysis:
@@ -926,6 +1040,88 @@ class AIController:
         for filename, mood in self.pack.index.media_moods.items():
             mood_to_files.setdefault(mood, []).append(filename)
         return mood_to_files
+
+    def _active_mood_themes(self) -> str:
+        """Return a compact block of mood themes for the currently active moods.
+
+        Empty string when the toggle is off or no active mood has a theme.
+        Used to inject mood context into TTS / level-config prompts.
+        """
+        if not getattr(self.settings, "ai_vision_mood_themes", 1):
+            return ""
+        active = list(self.pack.active_moods) if self.pack.active_moods else []
+        lines = []
+        for mood in active:
+            data = self.pre_analysis_cache.get(mood, {})
+            theme = data.get("theme", "").strip()
+            if theme:
+                lines.append(f"- {mood}: {theme}")
+            else:
+                lines.append(f"- {mood}")
+        if not lines:
+            return ""
+        return "Active mood themes (what each mood is about):\n" + "\n".join(lines) + "\n"
+
+    def _image_mood_theme(self, img_name: str) -> tuple[str, str]:
+        """Return (mood_name, theme) for a given image filename.
+
+        Uses the authoritative mood-to-files mapping (inverted). Returns
+        ("", "") if the image isn't mapped to a mood or has no theme.
+        """
+        mood_files = self._get_mood_files()
+        mood = ""
+        for m, files in mood_files.items():
+            if img_name in files:
+                mood = m
+                break
+        if not mood:
+            return ("", "")
+        theme = self.pre_analysis_cache.get(mood, {}).get("theme", "").strip()
+        return (mood, theme)
+
+    def _mood_content_instruction(self) -> str:
+        """Explicit task instruction steering the AI to reference the ACTIVE
+        mood's content (not just have it as passive context).
+
+        Returns "" when the toggle is off or no active mood has a theme, so
+        prompts stay unchanged in those cases. Language is unisex — it points
+        the AI at the user's sex setting rather than using gendered verbs.
+        """
+        if not getattr(self.settings, "ai_vision_mood_themes", 1):
+            return ""
+        themes = self._active_mood_themes()
+        if not themes.strip():
+            return ""
+        return (
+            "Mood content: The popups on screen are from the active mood(s) listed above. "
+            "Talk about the USER and what they are doing to themselves right now — look at "
+            "those popups, masturbating to THAT content — instead of generic teasing or "
+            "describing the images (no fabric/curves/outfit talk). "
+            "Keep it unisex and natural; respect the user's sex setting when describing their body. "
+            "Don't name the mood literally — the theme is a content hint for what they're "
+            "masturbating to.\n"
+        )
+
+    def _recently_said_block(self) -> str:
+        """Fixed-size rolling block of our own recent output (voice lines + captions).
+        Every prompt is a fresh conversation, so the model only knows what we tell it —
+        this is how captions/TTS lines stop repeating themselves. Size never grows:
+        the deques are capped (6 voice lines, 5 captions), so the block stays ~150-200
+        tokens no matter how long the session runs."""
+        parts = []
+        with self._tts_lock:
+            voice = list(self._spoken_lines)
+        if voice:
+            parts.append("  voice: " + " / ".join(f'"{v}"' for v in reversed(voice[-6:])))
+        captions = list(self._recent_captions)
+        if captions:
+            parts.append("  captions: " + " / ".join(f'"{c}"' for c in reversed(captions[-5:])))
+        if not parts:
+            return ""
+        return (
+            "\nRECENTLY SAID — do NOT repeat these lines or their sentence structure:\n"
+            + "\n".join(parts) + "\n"
+        )
 
     # ─── Character card loading ───
 
@@ -1004,7 +1200,7 @@ You return a JSON array of actions. The roll system spawns popups automatically 
 - {"action": "close_popups", "params": {}} - Close all open popups
 - {"action": "start_buttonless_burst", "params": {"duration_turns": 25}} - Disable close buttons AND popup clicking for ~90 seconds, then close all popups with TTS tease. Use when user is spam-closing.
 - {"action": "spawn_prompt", "params": {"text": "Your degrading prompt here~"}} - Spawn a custom prompt popup. Use rarely (every 6-8 turns). Keep it short.
-- {"action": "set_caption", "params": {"text": "Your custom caption~"}} - Write a custom caption based on existing captions + user behavior. Lasts 10 turns.
+- {"action": "set_caption", "params": {"text": "Your custom caption~"}} - Write a custom caption ABOUT THE USER as a DIRECT COMMAND to them (imperative, second person — what to do with their own body right now, explicit + degrading). If an active mood theme is given, put it at the END as the thing they do it to (their content/fantasy — never describe the image, no fabric/curves/outfit talk). Start on the action, end on the target, never trail off. Match the user's sex/anatomy. MAX 12 words — it renders on top of popups. Lasts 10 turns.
 - {"action": "forced_view", "params": {}} - Pick a random image from the active mood, analyze it with vision, spawn an oversized popup (40-70% screen) with no close button, and speak a teasing TTS line about it. The popup auto-destroys after a set duration. Use this to force the user to admire a specific image.
 - {"action": "forced_speak", "params": {"text": "..."}} - A short teasing voice line tailored to the user's current state, corruption level, and physical descriptors. Include this every ~8 turns to keep the user engaged. Make it lewd, personalized, and in character.
 - {"action": "wait", "params": {}} - Do nothing this turn
@@ -1125,7 +1321,7 @@ Match descriptors to what the user set:
 - At level 1, change settings at most once every 4 turns to let the popups breathe
 - Use level 8 (clear screen) strategically — it's a tease before the burst at level 9
 - Use spawn_prompt rarely (every 6-8 turns), keep prompts short and degrading
-- Use set_caption to write custom captions based on existing captions + user behavior"""
+- Use set_caption to write custom captions ABOUT THE USER as DIRECT COMMANDS (imperative, second person, explicit + degrading, max 12 words; mood theme = the thing they do it to, put last, never image description)"""
 
         # Character overlay
         character_overlay = self.character_card.system_prompt_overlay()
@@ -1138,7 +1334,33 @@ Match descriptors to what the user set:
         # Closing instruction
         closing = "\n\nReturn ONLY a JSON array of actions, nothing else. Keep it to 2-5 actions per turn."
 
-        return f"{core_rules}\n\n{character_overlay}{user_desc_block}{closing}"
+        # Mood themes — what each active mood is about (subject + style + focus).
+        # Lets the AI reference the mood's content in its lines/captions.
+        # Empty when the toggle is off or no active mood has a theme.
+        mood_themes_block = self._active_mood_themes()
+        if mood_themes_block:
+            mood_themes_block = "\n\n## Active mood themes:\n" + mood_themes_block
+
+        # Pack mode: the pack's corruption.json owns level advancement, so the
+        # AI's corrupt/de_corrupt actions are no-ops — strip them from the action
+        # list and tell the AI not to expect to control levels itself.
+        if self.pack_mode:
+            core_rules = core_rules.replace(
+                '- {"action": "corrupt", "params": {}} - Advance corruption level (escalates intensity)\n', ""
+            ).replace(
+                '- {"action": "de_corrupt", "params": {}} - Lower corruption level (de-escalates, clears XP)\n', ""
+            )
+            core_rules += (
+                "\n\n## Pack corruption mode:\n"
+                "The pack's own corruption path controls level advancement and per-level settings — "
+                "you do NOT advance or lower corruption levels. Read the corruption level as context "
+                "(it changes on its own) and react to it in your TTS lines. "
+                "Do NOT use set_config to fight the pack's per-level settings — only nudge settings "
+                "temporarily for bursts or special moments.\n"
+            )
+
+        recently_said = self._recently_said_block()
+        return f"{core_rules}{mood_themes_block}{recently_said}\n\n{character_overlay}{user_desc_block}{closing}"
 
     # ─── Session start TTS ───
 
@@ -1195,6 +1417,11 @@ Match descriptors to what the user set:
 
     def _check_corruption_advance(self) -> None:
         """Check if XP threshold is met for level advancement."""
+        if self.pack_mode:
+            # Pack mode: XP keeps accumulating (harmless) but never advances a
+            # level — the vanilla trigger (Timed/Popup/Launch/Script) is the only
+            # clock that moves state.corruption_level.
+            return
         current = self.state.corruption_level
         if current >= self.max_corruption_level:
             return
@@ -1221,6 +1448,10 @@ Match descriptors to what the user set:
 
     def _apply_floor(self, level: int) -> None:
         """Apply minimum floor settings for a corruption level."""
+        if self.pack_mode:
+            # Pack mode: the pack's own per-level settings are applied by the
+            # vanilla apply_corruption_level — don't push our floors on top.
+            return
         floor = self.corruption_floors[level]
         # Ensure settings meet minimums
         self.settings.image_chance = max(self.settings.image_chance, floor["popupMod"])
@@ -1228,8 +1459,19 @@ Match descriptors to what the user set:
         self.settings.audio_chance = max(self.settings.audio_chance, floor["audioMod"])
         self.settings.prompt_chance = max(self.settings.prompt_chance, floor["promptMod"])
         self.settings.subliminal_chance = max(self.settings.subliminal_chance, floor["capPopChance"])
-        self.settings.denial_chance = max(self.settings.denial_chance, floor["denialChance"])
-        self.settings.hypno_chance = max(self.settings.hypno_chance, floor["hypnoChance"])
+        # Exact per-level values keyed on special_type (same logic as _apply_level_config) —
+        # must be able to LOWER, not just ratchet up, or a failed AI call carries the
+        # previous special level's 100% forward.
+        special_type = floor.get("special_type", "normal")
+        if special_type == "denial":
+            self.settings.denial_chance = 100
+            self.settings.hypno_chance = 0
+        elif special_type == "hypno":
+            self.settings.hypno_chance = 100
+            self.settings.denial_chance = 0
+        else:  # normal — exact floor value, so a prior hypno level's 100% resets
+            self.settings.denial_chance = 0
+            self.settings.hypno_chance = floor["hypnoChance"]
         self.settings.notification_chance = max(self.settings.notification_chance, floor["notificationChance"])
         self.settings.moving_chance = max(self.settings.moving_chance, floor["movingChance"])
         self.settings.video_volume = max(self.settings.video_volume, floor["videoVolume"])
@@ -1269,7 +1511,16 @@ Match descriptors to what the user set:
             elif burst_type == "hypno":
                 logging.info("Hypno burst ended")
             elif burst_type == "buttonless":
-                logging.info("Buttonless burst ended — closing all popups")
+                logging.info("Buttonless burst ended — generating end tease")
+                # Generate the end tease FIRST, wait for it to be ready to play,
+                # THEN clear the screen — so "buttons are back" lands with the clear.
+                end_ready = Event()
+                if self.settings.ai_tts_enabled:
+                    user_sex = getattr(self.settings, "user_sex", "not_set")
+                    fallback = "Buttons are back~ Close them all now, baby~" if user_sex == "girl" else "Buttons are back~ Close them all now~"
+                    Thread(target=self._generate_burst_tts,
+                           args=("end", fallback, end_ready.set), daemon=True).start()
+                    end_ready.wait(timeout=20)  # gen waits for AI lock first; 20s worst case
                 # Reset buttonless settings
                 self.settings.buttonless = False
                 self.settings.clickthrough_enabled = False  # Restore clickability
@@ -1277,15 +1528,10 @@ Match descriptors to what the user set:
                 self.settings.moving_chance = 0
                 # Close all popups — skip recording close times to avoid false spam XP
                 self.state.close_all_popups(silent=True)
-                # Set spam cooldown so rapid closes after burst don't trigger another burst
+                # Spam cooldown so the force-close (or lingering closes) don't award spam XP
                 self._spam_cooldown = 8
-                # Reset cooldown so a new burst can trigger after spam resumes
-                self._burst_cooldown = 0
-                # Speak a tease via AI-generated burst TTS (async, non-blocking)
-                if self.settings.ai_tts_enabled:
-                    user_sex = getattr(self.settings, "user_sex", "not_set")
-                    fallback = "Buttons are back~ Close them all now, baby~" if user_sex == "girl" else "Buttons are back~ Close them all now~"
-                    Thread(target=self._generate_burst_tts, args=("end", fallback), daemon=True).start()
+                # Burst cooldown so the end can't immediately re-trigger a new burst
+                self._burst_cooldown = 8
 
     def _update_custom_captions(self) -> None:
         """Remove expired custom captions."""
@@ -1295,7 +1541,7 @@ Match descriptors to what the user set:
         )
 
     # TTS queue constants
-    _TTS_QUEUE_MAX = 4
+    _TTS_QUEUE_MAX = 6  # room for a queued line to survive forced-view's queue clear
     _TTS_GAP_SECONDS = 0.3
 
     def _enqueue_tts(self, text: str) -> None:
@@ -1345,72 +1591,103 @@ Match descriptors to what the user set:
             # Small gap between TTS lines to prevent audio driver overlap
             time.sleep(self._TTS_GAP_SECONDS)
 
-    def _speak_tts_sync(self, text: str) -> None:
-        """Speak text using edge-tts (sync, blocking within the TTS thread)."""
+    def _play_tts_file(self, tmp_path: str) -> None:
+        """Play a generated MP3 and track it as an active audio source (overlap guard)."""
+        from audio_playback import play_audio_file
+
+        with self._tts_active_lock:
+            self._tts_active_count += 1
         try:
-            import os
-            import tempfile
+            play_audio_file(tmp_path)
+        finally:
+            with self._tts_active_lock:
+                self._tts_active_count -= 1
 
-            fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
-            os.close(fd)
+    def _wait_tts_idle(self, timeout: float = 8.0) -> None:
+        """Block until no TTS source is playing (worker line OR forced view), up to timeout."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            with self._tts_active_lock:
+                active = self._tts_active_count > 0
+            if not active and not self._forced_view_playing:
+                return
+            time.sleep(0.1)
 
-            # Try pocket-tts if enabled
-            if self.settings.ai_pocket_tts_enabled:
+    def _speak_tts_sync(self, text: str) -> None:
+        """Speak text using the selected TTS engine (sync, blocking within the TTS thread)."""
+        import os
+        import subprocess
+        import tempfile
+
+        fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
+        os.close(fd)
+
+        text = text.replace("~", ".")
+
+        # Determine which engine to use — NO fallback, whichever is enabled is the one
+        use_pocket = self.settings.ai_pocket_tts_enabled
+        use_edge = self.settings.ai_edge_tts_enabled
+
+        # If neither is explicitly enabled, skip TTS silently
+        if not use_pocket and not use_edge:
+            return
+
+        start = time.time()
+
+        if use_pocket:
+            try:
                 from pocket_tts_engine import get_engine
+
+                builtin_voice = getattr(self.settings, "ai_pocket_tts_builtin_voice", "") or "alba"
+                clone_voice = getattr(self.settings, "ai_pocket_tts_clone_voice", "") or ""
                 voice_file = getattr(self.settings, "ai_pocket_tts_voice_file", "") or ""
-                engine = get_engine(voice_file)
+                voice_source = getattr(self.settings, "ai_pocket_tts_voice_source", "") or "builtin"
+                engine = get_engine(builtin_voice=builtin_voice, clone_voice=clone_voice, voice_file=voice_file, voice_source=voice_source)
+
                 if engine.synthesize(text, tmp_path):
-                    # Play and return
-                    import subprocess
-                    mpv_proc = subprocess.Popen(
-                        ["mpv", "--no-terminal", "--no-osc", tmp_path],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                    )
-                    mpv_proc.wait()
+                    elapsed = time.time() - start
+                    logging.info(f"TTS [pocket-tts]: synthesized in {elapsed:.2f}s")
+
+                    self._play_tts_file(tmp_path)
                     try:
                         os.unlink(tmp_path)
                     except OSError:
                         pass
                     return
+                else:
+                    elapsed = time.time() - start
+                    logging.warning(f"TTS [pocket-tts]: synthesis failed in {elapsed:.2f}s")
+            except Exception as e:
+                elapsed = time.time() - start
+                logging.warning(f"TTS [pocket-tts]: error after {elapsed:.2f}s — {e}")
 
-            # Edge-TTS path (default or fallback)
-            voice = getattr(self.settings, "ai_tts_voice", None) or "en-US-AvaMultilingualNeural"
-            # Replace tildes with periods — voices pronounce "~" as "tilde" or skip it entirely;
-            # periods give a natural pause instead
-            text = text.replace("~", ".")
-            import os
-            import tempfile
-
-            fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
-            os.close(fd)
-
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
+        # Edge-TTS path
+        if use_edge:
             try:
-                communicate = edge_tts.Communicate(text, voice)
-                loop.run_until_complete(communicate.save(tmp_path))
-            finally:
-                loop.close()
+                import edge_tts  # lazy: optional dep — a missing package shouldn't kill TTS
 
-            import subprocess
-            mpv_proc = subprocess.Popen(
-                ["mpv", "--no-terminal", "--no-osc", tmp_path],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+                voice = getattr(self.settings, "ai_tts_voice", None) or "en-US-AvaMultilingualNeural"
 
-            # Wait for mpv to actually finish playing before moving on
-            mpv_proc.wait()
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+                try:
+                    communicate = edge_tts.Communicate(text, voice)
+                    loop.run_until_complete(communicate.save(tmp_path))
+                finally:
+                    loop.close()
 
-            # Clean up after audio finishes
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
+                self._play_tts_file(tmp_path)
 
-        except Exception as e:
-            logging.warning(f"TTS failed: {e}")
+                elapsed = time.time() - start
+                logging.info(f"TTS [edge-tts]: synthesized in {elapsed:.2f}s")
+
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+            except Exception as e:
+                elapsed = time.time() - start
+                logging.warning(f"TTS [edge-tts]: error after {elapsed:.2f}s — {e}")
 
     # ---- Forced TTS ----
 
@@ -1485,7 +1762,11 @@ Match descriptors to what the user set:
     def _check_forced_tts(self) -> None:
         """Forced TTS — generates a unique line from the AI every N turns (async).
         Also enforces a minimum time interval between fires to prevent spam at high corruption levels.
+        Skipped entirely when the TTS voice toggle is off (same gate as every other TTS path).
         """
+        if not self.settings.ai_tts_enabled:
+            return
+
         self._tts_counter += 1
         if self._tts_counter < self._tts_frequency:
             return
@@ -1543,10 +1824,13 @@ Match descriptors to what the user set:
 
         return (tier_num, tier_desc, special_context)
 
-    def _build_forced_view_prompt(self, level: int) -> str:
+    def _build_forced_view_prompt(self, level: int, mood_name: str = "", mood_theme: str = "") -> str:
         """Build a tier-aware forced view vision prompt.
 
         Injects user descriptors, tier intensity, and nickname (same logic as forced TTS).
+        mood_name / mood_theme (optional) prime the vision model with what the
+        mood is about, so it reads the anatomy/subject in context (e.g. a
+        "girlcock" futanari image is understood as the girl's own penis).
         """
         tier_num, tier_desc, special_context = self._get_tier(level)
 
@@ -1618,13 +1902,68 @@ Match descriptors to what the user set:
         if user_description.strip():
             about_user_line = f"About user: {user_description.strip()}\n"
 
+        # Mood context — primes the vision model with what this mood is about,
+        # AND tells it to center its comment on that content (active instruction,
+        # not just background, so the comment actually references the mood).
+        mood_context = ""
+        if mood_name:
+            if mood_theme:
+                mood_context = (
+                    f"Context: This image is from the '{mood_name}' mood. "
+                    f"The mood is themed: {mood_theme}\n"
+                    f"Read the subject and anatomy in THAT context (the content belongs to the mood's "
+                    f"characters — e.g. any anatomy shown belongs to them, don't treat it as separate objects).\n"
+                    f"Your comment should center on what makes THIS mood's content turn the user on — "
+                    f"reference the subject/style/content specifically, not just generic 'big breasts' praise.\n\n"
+                )
+            else:
+                mood_context = (
+                    f"Context: This image is from the '{mood_name}' mood. Read the subject and anatomy in that "
+                    f"content's context. Center your comment on what you actually see in this image.\n\n"
+                )
+
+        # Character card identity — so forced view speaks AS the character, not
+        # as a generic narrator (the same voice block forced TTS gets). Without this
+        # the model has no first-person anchor and externalizes the role.
+        card = self.character_card
+        char_name = card.name or "AI"
+        char_persona = card.personality or ""
+        char_description = card.description or ""
+        char_examples = card.examples or []
+
+        # Character examples as few-shot grounding (1-2 examples max) — same as forced TTS
+        example_section = ""
+        if char_examples:
+            num_examples = min(len(char_examples), 2)
+            selected = random.sample(char_examples, num_examples)
+            example_lines = []
+            for ex in selected:
+                assistant_part = ex.get("assistant", ex.get("to", ""))
+                if assistant_part:
+                    example_lines.append(f"  You: {assistant_part}")
+            if example_lines:
+                example_section = f"\n## How you speak (examples):\n" + "\n".join(example_lines)
+
+        identity_block = (
+            f"## Your Voice\n"
+            f"You are {char_name}, running this masturbation session.\n"
+            f"Personality: {char_persona}\n"
+            f"{f'About you: {char_description}\n' if char_description else ''}"
+            f"{example_section}\n"
+            f"You ARE {char_name} — when the content or the role implies the character, you are that person: "
+            f"refer to yourself in the first person, never the third person. Speak to the user as yourself.\n\n"
+        )
+
         return (
-            f"You are running a masturbation session. The user is looking at images — describe what's sexy in the image, then tell the user how to imagine it applied to THEIR own body and what to do with their hands.\n\n"
+            f"You are running a masturbation session. The user is looking at images — describe what's sexy in the image, then tell the user how to imagine it applied to THEIR own body and what to do with their hands.\n"
+            f"{identity_block}"
+            f"{mood_context}"
             f"User: sex={user_sex}, {descriptor_line}.\n"
             f"{about_user_line}"
             f"{nickname_line}"
             f"Current tier: {tier_desc}. {tier_instruction}{special_instruction}\n"
             f"{override_line}"
+            f"{self._recently_said_block()}"
             f"Standing rules:\n"
             f"- Vary your opening phrases. Don't always start with 'Look at' or 'See' — use 'Notice how', 'Check out', 'I bet you can feel', 'Imagine', 'Picture that'.\n"
             f"- The user is already touching themselves. Don't tell them to grab anything.\n"
@@ -1753,11 +2092,14 @@ Match descriptors to what the user set:
             f"## Current State\n"
             f"Level: {level}/{max_level} | Popups: {popup_count} | Intensity: {tier_desc}{special_instruction}\n"
             f"{override_line}"
+            f"{self._active_mood_themes()}"
             f"User: sex={user_sex}, {descriptor_line}.\n"
             f"{about_user_line}"
             f"{nickname_line}"
             f"{standing_rules}\n"
+            f"{self._recently_said_block()}"
             f"## Task\n"
+            f"{self._mood_content_instruction()}"
             f"{phase_instruction}\n\n"
             f"Speak TO the user about THEIR body, not yours.\n"
             f"Let your personality shape HOW you tease — be yourself.\n"
@@ -1765,7 +2107,7 @@ Match descriptors to what the user set:
             f'Example: {{"text": "No buttons now~ Just let them fill you up~"}}'
         )
     
-    def _generate_burst_tts(self, phase: str, fallback_line: str) -> None:
+    def _generate_burst_tts(self, phase: str, fallback_line: str, on_queued=None) -> None:
         """Make a lightweight text-only API call to generate a burst TTS line.
         
         phase: 'start' or 'end'.
@@ -1811,9 +2153,13 @@ Match descriptors to what the user set:
                 line = parsed.get("text", fallback_line)
                 self._enqueue_tts(line)
                 logging.info(f"Burst {phase} TTS: {line}")
+                if on_queued:
+                    on_queued()
         except Exception as e:
             logging.debug(f"Burst TTS API failed ({phase}): {e}")
             self._enqueue_tts(fallback_line)
+            if on_queued:
+                on_queued()
     
     def _generate_spam_tts(self) -> None:
         """Make a lightweight text-only API call to generate a spam-close TTS tease."""
@@ -1891,15 +2237,17 @@ Match descriptors to what the user set:
                 f"{about_user_line}"
                 f"{nickname_line}"
                 f"Current state: corruption level {level}/{max_level}, {popup_count} popups open.\n"
+                f"{self._active_mood_themes()}"
                 f"Intensity: {tier_desc}{special_instruction}\n"
                 f"{f'User state: Close to orgasm — fighting the urge to cum! (Level {level} of {max_level}.)\n' if override_state == 'close' else ''}"
                 f"{f'User state: Actively cumming right now! (Level {level} of {max_level}.)\n' if override_state == 'cumming' else ''}"
                 f"{standing_rules}\n"
-                f"The user is spam-closing popups rapidly. Tease them that the popups are now moving after them.\n\n"
+                f"{self._recently_said_block()}"
+                f"{self._mood_content_instruction()}\n"
+                f"The user is spam-closing popups rapidly — they can't keep up. Tease them about being overwhelmed, too slow, or outpaced by the popups. Pick a fresh angle each time; don't just rephrase a chase metaphor.\n"
                 f"Speak TO the user about THEIR body, not yours.\n"
                 f"Let your personality shape HOW you tease — be yourself.\n"
                 f"Return ONLY a JSON object with a 'text' field containing a short, lewd teasing line (max 15 words).\n"
-                f'Example: {{"text": "Close them all and they will chase you~"}}'
             )},
             {"role": "user", "content": "Generate a teasing line:"},
         ]
@@ -2052,11 +2400,14 @@ Match descriptors to what the user set:
             f"## Current State\n"
             f"Level: {level}/{max_level} | Popups: {popup_count} | Intensity: {tier_desc}{special_instruction}\n"
             f"{override_line}"
+            f"{self._active_mood_themes()}"
             f"User: sex={user_sex}, {descriptor_line}.\n"
             f"{about_user_line}"
             f"{nickname_line}"
             f"{standing_rules}\n"
+            f"{self._recently_said_block()}"
             f"## Task\n"
+            f"{self._mood_content_instruction()}"
             f"{tier_prompt}\n\n"
             f"Speak TO the user about THEIR body, not yours.\n"
             f"Let your personality shape HOW you tease — be yourself.\n"
@@ -2118,6 +2469,15 @@ Match descriptors to what the user set:
             logging.warning(f"Forced TTS generation failed: {e}, using fallback")
             self._enqueue_tts(f"Level {self.state.corruption_level}~ Keep going~")
 
+    def _announce_level_up(self, level: int) -> None:
+        """Pack mode: announce a level-up via the prompt-based level-up TTS
+        (same pattern as the other TTS triggers — the line is generated by the
+        AI in character, never hardcoded). The vanilla trigger advanced the
+        level; we just narrate it."""
+        if not self.settings.ai_tts_enabled:
+            return
+        Thread(target=self._generate_level_up_tts, args=(level,), daemon=True).start()
+
     # ---- Vision helpers ----
 
     def _generate_level_up_tts(self, level: int) -> None:
@@ -2159,8 +2519,11 @@ Match descriptors to what the user set:
             f"You are {char_name}, controlling a masturbation session.\n"
             f"{char_persona}\n\n"
             f"User: sex={user_sex}, cock={user_cock_size}, testicles={user_testicle_size}, breasts={user_breast_size}.\n\n"
+            f"{self._active_mood_themes()}"
+            f"{self._mood_content_instruction()}"
             f"Corruption level just advanced to {level}/{max_level}.\n"
             f"Intensity: {tier_desc}{special_instruction}\n\n"
+            f"{self._recently_said_block()}"
             f"{tier_prompt}\n\n"
             f"Speak TO the user about THEIR body, not yours.\n"
             f"Return ONLY a JSON object with a 'text' field containing a short, lewd teasing line (max 15 words).\n"
@@ -2215,8 +2578,9 @@ Match descriptors to what the user set:
         try:
             from PIL import Image
             img = Image.open(image_path)
-            # Convert palette-mode images to RGB — can't encode mode P as JPEG
-            if img.mode == "P":
+            # Convert palette/RGBA/LA/any exotic mode to RGB — JPEG can't write those
+            if img.mode not in ("RGB", "L"):
+                logging.debug(f"Converted image mode {img.mode} -> RGB for JPEG encoding: {image_path}")
                 img = img.convert("RGB")
             # Resize if larger than max_size on either axis
             if max(img.size) > max_size:
@@ -2285,6 +2649,53 @@ Match descriptors to what the user set:
             logging.warning(f"Vision query failed: {e}")
             return None
 
+    def _query_vision_text(self, prompt: str) -> dict | None:
+        """Send a text-only prompt to the model and return parsed JSON.
+
+        Same endpoint/model/auth as _query_vision but no image — used for
+        mood theme synthesis (mood name + collected tags/descriptions in,
+        a single theme sentence out).
+        """
+        api_url = self.settings.ai_api_url
+        api_key = self.settings.ai_api_key
+        model = self.settings.ai_model
+
+        messages = [
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": "Return the JSON object:"},
+        ]
+
+        try:
+            data = json.dumps({
+                "model": model,
+                "messages": messages,
+                "temperature": 0.4,
+                "max_tokens": 200,
+                "response_format": {"type": "json_object"},
+                "chat_template_kwargs": {"enable_thinking": False},
+            }).encode("utf-8")
+
+            req = urllib.request.Request(
+                api_url,
+                data=data,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {api_key}" if api_key else "",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                result = json.loads(resp.read().decode("utf-8"))
+
+            content = result["choices"][0]["message"]["content"].strip()
+            for marker in ["```json", "```JSON", "```"]:
+                content = content.replace(marker, "")
+            content = content.strip()
+            return json.loads(content)
+
+        except (urllib.error.URLError, json.JSONDecodeError, KeyError, IndexError, TimeoutError, OSError) as e:
+            logging.warning(f"Vision text query failed: {e}")
+            return None
+
     # ---- Pre-analysis (startup, Level 1 only) ----
 
     def _run_pre_analysis(self) -> None:
@@ -2317,26 +2728,58 @@ Match descriptors to what the user set:
             is_audio_only = not has_images and not has_videos
 
             if has_images:
-                # Vision analysis on sample images
+                # Vision analysis on RANDOM sample images (uniform random subset,
+                # not the first N — a mood's first files can be thematically
+                # clustered, which skewed themes toward one-off details like
+                # "white-haired girls"). The theme synthesis generalizes across
+                # whatever random slice lands here.
+                sample_names = (
+                    random.sample(mood_images, samples)
+                    if len(mood_images) > samples
+                    else list(mood_images)
+                )
                 sample_paths = []
-                for img_name in mood_images[:samples]:
+                for img_name in sample_names:
                     img_path = self.pack.paths.image / img_name
                     if img_path.exists():
                         sample_paths.append(str(img_path))
 
                 intensities = []
                 descriptions = []
+                focuses = []
                 tags = []
+                pre_prompt = VISION_PRE_ANALYSIS_PROMPT.format(mood_name=mood_name)
                 for img_path in sample_paths:
-                    result = self._query_vision(img_path, VISION_PRE_ANALYSIS_PROMPT)
+                    result = self._query_vision(img_path, pre_prompt)
                     if result:
                         intensities.append(result.get("intensity", 3))
                         descriptions.append(result.get("description", ""))
+                        focus = str(result.get("sexual_focus", "")).strip()
+                        if focus:
+                            focuses.append(focus)
                         tags.extend(result.get("tags", []))
 
                 avg_intensity = sum(intensities) // len(intensities) if intensities else 3
                 description = " | ".join(descriptions) if descriptions else "Unknown"
-                mood_tags = list(set(tags))[:5]
+                mood_tags = list(set(tags))[:8]
+
+                # Mood theme synthesis — one text-only call per image-mood,
+                # gated on the aiVisionMoodThemes toggle. Produces a reusable
+                # sentence describing what the mood is about (subject + style
+                # + sexual focus) for TTS/caption/forced-view prompts.
+                theme = ""
+                if getattr(self.settings, "ai_vision_mood_themes", 1) and (mood_tags or descriptions):
+                    theme_result = self._query_vision_text(
+                        VISION_MOOD_THEME_PROMPT.format(
+                            mood_name=mood_name,
+                            tags=", ".join(mood_tags) if mood_tags else "(none)",
+                            descriptions=" | ".join(descriptions) if descriptions else "(none)",
+                            focuses=" | ".join(focuses) if focuses else "(none)",
+                        )
+                    )
+                    if theme_result and theme_result.get("theme", "").strip():
+                        theme = theme_result["theme"].strip()
+                        logging.info(f"Mood theme '{mood_name}': {theme}")
 
                 # Video bonus: video-only or video+image moods get +2 intensity for motion/sound
                 video_intensity_bonus = 2 if has_videos else 0
@@ -2346,12 +2789,14 @@ Match descriptors to what the user set:
                 avg_intensity = 5  # Baseline for video-only
                 description = "Video content"
                 mood_tags = []
+                theme = ""
                 final_intensity = max(1, min(12, avg_intensity + 2 + media_bonus))  # +2 for motion/sound
             else:
                 # Audio-only mood: lower baseline, no visual content
                 avg_intensity = 3  # Lower baseline for audio-only
                 description = "Audio content"
                 mood_tags = []
+                theme = ""
                 final_intensity = max(1, min(12, avg_intensity + media_bonus))
 
             self.pre_analysis_cache[mood_name] = {
@@ -2366,6 +2811,7 @@ Match descriptors to what the user set:
                 "final_intensity": final_intensity,
                 "suggested_corruption_level": final_intensity,
                 "tags": mood_tags,
+                "theme": theme,
                 "is_audio_only": is_audio_only,
             }
             logging.info(f"Pre-analysis: mood '{mood_name}' — vision {avg_intensity}, media bonus {media_bonus}, final intensity {final_intensity}, {len(mood_images)} images, {video_count} videos, {audio_count} audio")
@@ -2668,24 +3114,32 @@ Match descriptors to what the user set:
                     pass
 
                 case "corrupt":
-                    new_level = min(self.state.corruption_level + 1, self.max_corruption_level)
-                    if new_level != self.state.corruption_level:
-                        self.state.corruption_level = new_level
-                        self.settings.ai_turn_delay = self.corruption_floors[new_level]["delay_ms"]
-                        self.clear_xp()
-                        logging.info(f"AI advanced corruption to level {new_level}, delay={self.settings.ai_turn_delay}ms")
-                        if self.settings.ai_tts_enabled:
-                            self._enqueue_tts(f"Level {new_level}~ It's getting worse~")
+                    if self.pack_mode:
+                        # Pack mode: the vanilla trigger owns level advancement —
+                        # the AI shouldn't hand-advance the pack's clock.
+                        logging.info("AI corrupt action ignored (pack mode — vanilla trigger owns levels)")
+                    else:
+                        new_level = min(self.state.corruption_level + 1, self.max_corruption_level)
+                        if new_level != self.state.corruption_level:
+                            self.state.corruption_level = new_level
+                            self.settings.ai_turn_delay = self.corruption_floors[new_level]["delay_ms"]
+                            self.clear_xp()
+                            logging.info(f"AI advanced corruption to level {new_level}, delay={self.settings.ai_turn_delay}ms")
+                            if self.settings.ai_tts_enabled:
+                                self._enqueue_tts(f"Level {new_level}~ It's getting worse~")
 
                 case "de_corrupt":
-                    new_level = max(self.state.corruption_level - 1, 1)
-                    if new_level != self.state.corruption_level:
-                        self.state.corruption_level = new_level
-                        self.settings.ai_turn_delay = self.corruption_floors[new_level]["delay_ms"]
-                        self.clear_xp()
-                        logging.info(f"AI lowered corruption to level {new_level}, delay={self.settings.ai_turn_delay}ms")
-                        if self.settings.ai_tts_enabled:
-                            self._enqueue_tts(f"Level {new_level}~ A moment of rest~")
+                    if self.pack_mode:
+                        logging.info("AI de_corrupt action ignored (pack mode — vanilla trigger owns levels)")
+                    else:
+                        new_level = max(self.state.corruption_level - 1, 1)
+                        if new_level != self.state.corruption_level:
+                            self.state.corruption_level = new_level
+                            self.settings.ai_turn_delay = self.corruption_floors[new_level]["delay_ms"]
+                            self.clear_xp()
+                            logging.info(f"AI lowered corruption to level {new_level}, delay={self.settings.ai_turn_delay}ms")
+                            if self.settings.ai_tts_enabled:
+                                self._enqueue_tts(f"Level {new_level}~ A moment of rest~")
 
                 case "start_denial_burst":
                     # Denial burst — special levels handle this now
@@ -2699,38 +3153,38 @@ Match descriptors to what the user set:
                     # Use config value for duration, fall back to hardcoded default
                     config_turns = getattr(self.settings, "ai_buttonless_burst_turns", BUTTONLESS_BURST_TURNS)
                     duration = params.get("duration_turns", config_turns)
+                    # Don't start while TTS is in flight (the queue serializes; forced view is the exception).
+                    # Line is enqueued first, then buttons vanish — synced to the audio start.
+                    self._wait_tts_idle()
+                    if self.settings.ai_tts_enabled:
+                        self._enqueue_tts("No more close buttons~ You're stuck here now~ Popups won't even let you click them away~")
                     self._active_bursts["buttonless"] = duration
                     self.settings.buttonless = True
                     self.settings.clickthrough_enabled = True  # Prevent clicks from closing popups
                     self.settings.timeout_enabled = True
                     self._apply_timeout_to_existing()
                     self.settings.moving_chance = 10
+                    self._burst_cooldown = 10  # 10 turn cooldown (was only set by the auto-trigger)
                     logging.info(f"Buttonless burst started for {duration} turns (buttonless + clickthrough + timeout + moving)")
-                    if self.settings.ai_tts_enabled:
-                        self._enqueue_tts("No more close buttons~ You're stuck here now~ Popups won't even let you click them away~")
 
                 case "spawn_prompt":
                     text = params.get("text", "")
                     if text:
-                        # Spawn a prompt popup with custom text
+                        # Spawn a prompt popup with the AI's custom text
                         try:
                             from features.prompt import Prompt
-                            Prompt(self.settings, self.pack, self.state)
-                            # Override the prompt text
-                            if self.state.prompt_active:
-                                for p in self.state.popups:
-                                    if hasattr(p, 'text_var'):
-                                        p.text_var.set(text)
-                                        logging.info(f"AI spawned prompt: {text[:50]}")
-                                        break
+                            Prompt(self.settings, self.pack, self.state, prompt=text)
+                            logging.info(f"AI spawned prompt: {text[:50]}")
                         except Exception as e:
                             logging.warning(f"Failed to spawn prompt: {e}")
 
                 case "set_caption":
-                    text = params.get("text", "")
+                    # 12-word hard cap — renders on top of popups, keep it short
+                    text = " ".join(str(params.get("text", "")).split()[:12])
                     if text:
                         expires = self.turn_count + CUSTOM_CAPTION_TURNS
                         self._custom_captions.append((text, expires))
+                        self._recent_captions.append(text)  # rolling anti-repetition memory
                         logging.info(f"AI set custom caption (expires turn {expires}): {text[:50]}")
 
                 case "close_popups":
@@ -2781,8 +3235,10 @@ Match descriptors to what the user set:
         if not img_path.exists():
             return
 
-        # Vision analysis for teasing comment — tier-aware prompt
-        prompt = self._build_forced_view_prompt(self.state.corruption_level)
+        # Vision analysis for teasing comment — tier-aware prompt, primed with
+        # the image's mood name + theme so the model reads anatomy in context
+        mood_name, mood_theme = self._image_mood_theme(img_name)
+        prompt = self._build_forced_view_prompt(self.state.corruption_level, mood_name, mood_theme)
         result = self._query_vision(str(img_path), prompt)
         comment = "Look at this~ Isn't it beautiful~"
         if result and result.get("comment"):
@@ -2793,6 +3249,7 @@ Match descriptors to what the user set:
             try:
                 import os
                 import tempfile
+                import edge_tts  # lazy: optional dep — a missing package shouldn't kill TTS
                 voice = getattr(self.settings, "ai_tts_voice", None) or "en-US-AvaMultilingualNeural"
                 text = comment.replace("~", ".")
                 fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
@@ -2802,8 +3259,11 @@ Match descriptors to what the user set:
                 # Try pocket-tts if enabled
                 if self.settings.ai_pocket_tts_enabled:
                     from pocket_tts_engine import get_engine
+                    builtin_voice = getattr(self.settings, "ai_pocket_tts_builtin_voice", "") or "alba"
+                    clone_voice = getattr(self.settings, "ai_pocket_tts_clone_voice", "") or ""
                     voice_file = getattr(self.settings, "ai_pocket_tts_voice_file", "") or ""
-                    engine = get_engine(voice_file)
+                    voice_source = getattr(self.settings, "ai_pocket_tts_voice_source", "") or "builtin"
+                    engine = get_engine(builtin_voice=builtin_voice, clone_voice=clone_voice, voice_file=voice_file, voice_source=voice_source)
                     if not engine.synthesize(comment, tmp_path):
                         # Fall back to edge-tts
                         communicate = edge_tts.Communicate(text, voice)
@@ -2826,17 +3286,16 @@ Match descriptors to what the user set:
 
         # Play the TTS immediately after popup spawns
         if self.settings.ai_tts_enabled and tmp_path:
-            import subprocess
             import os
+            # Wait for any in-flight TTS (a queued worker line) to finish so forced
+            # view never overlaps the queue. The worker waits for us in return via
+            # _forced_view_playing, so exactly one audio source plays at a time.
+            self._wait_tts_idle()
             self._forced_view_playing = True
-            mpv_proc = subprocess.Popen(
-                ["mpv", "--no-terminal", "--no-osc", "--no-video", tmp_path],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            # Wait for mpv to finish, then clear flag and clean up
-            mpv_proc.wait()
-            self._forced_view_playing = False
+            try:
+                self._play_tts_file(tmp_path)
+            finally:
+                self._forced_view_playing = False
             try:
                 os.unlink(tmp_path)
             except OSError:
@@ -2862,6 +3321,14 @@ Match descriptors to what the user set:
 
             # Update custom captions (remove expired)
             self._update_custom_captions()
+
+            # Pack mode: announce level-ups via a prompt-based TTS line (the
+            # vanilla trigger advanced the level, so we detect the change here)
+            if self.pack_mode:
+                current = self.state.corruption_level
+                if current > self._last_announced_level:
+                    self._last_announced_level = current
+                    self._announce_level_up(current)
 
             # XP System: add time-based XP every turn (configurable, stored as hundredths)
             xp_per_turn = getattr(self.settings, "ai_xp_time_per_turn", 50) / 100.0
@@ -2913,15 +3380,23 @@ Match descriptors to what the user set:
                     # -1 = unlimited, otherwise check count vs cap
                     if max_per_level == -1 or current_count < max_per_level:
                         if random.randint(1, 100) <= burst_chance:
+                            logging.info(f"Buttonless burst auto-triggered! ({burst_chance}% chance, {burst_turns} turns)")
+                            # Sync the start with the start TTS: wait for playback to be idle,
+                            # generate the line, and only disable buttons once the "buttons are
+                            # gone" line is ready to play (forced-view-style sync).
+                            self._wait_tts_idle()
+                            start_ready = Event()
+                            if self.settings.ai_tts_enabled:
+                                Thread(target=self._generate_burst_tts,
+                                       args=("start", "Now the buttons are gone~", start_ready.set),
+                                       daemon=True).start()
+                                start_ready.wait(timeout=20)  # gen waits for AI lock first; 20s worst case
                             self._active_bursts["buttonless"] = burst_turns
                             self._burst_counts[current_level] = current_count + 1
                             self.settings.buttonless = True
                             self.settings.clickthrough_enabled = True
                             self.settings.timeout_enabled = True
                             self._burst_cooldown = 10  # 10 turn cooldown before next burst
-                            logging.info(f"Buttonless burst auto-triggered! ({burst_chance}% chance, {burst_turns} turns)")
-                            if self.settings.ai_tts_enabled:
-                                Thread(target=self._generate_burst_tts, args=("start", "Now the buttons are gone~"), daemon=True).start()
                         self.settings.moving_chance = min(10, max(5, floor["movingChance"]))
 
             # Forced View: auto-trigger based on frequency setting + time cap

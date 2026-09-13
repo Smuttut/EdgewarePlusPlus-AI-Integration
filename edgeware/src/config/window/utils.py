@@ -22,7 +22,6 @@ import os
 import shutil
 import subprocess
 import sys
-import urllib
 from multiprocessing.connection import Connection
 from pathlib import Path
 from threading import Thread
@@ -128,19 +127,11 @@ def confirm_overwrite(path: Path) -> bool:
 
 
 def get_live_version() -> str:
-    url = "http://raw.githubusercontent.com/araten10/EdgewarePlusPlus/main/edgeware/assets/default_config.json"
-
-    test = config["toggleInternet"]
-    if test != 0:
-        logging.info("GitHub connection is disabled, version will not be checked.")
-        return "Version check disabled!"
-
-    try:
-        with open(urllib.request.urlretrieve(url)[0], "r") as live_config:
-            return json.loads(live_config.read())["versionplusplus"]
-    except Exception as e:
-        logging.warning(f"Failed to fetch version on GitHub.\n\tReason: {e}")
-        return "Could not check version."
+    # This is a MOD build — the official repo's version is always ahead of ours, so a
+    # live check just produces a red label and an "Update Available" popup pointing at
+    # files that would overwrite our changes. Skip the GitHub fetch entirely (also
+    # removes a per-launch network call) and report a neutral marker instead.
+    return "Custom Build (Mod)"
 
 
 def write_save(vars: Vars, exit_at_end: bool = False) -> None:
@@ -159,10 +150,15 @@ def write_save(vars: Vars, exit_at_end: bool = False) -> None:
             value = value if value != "default" else None
         temp[key] = (1 if value else 0) if type(value) is bool else value
 
-    if temp["schedule"]:
-        set_schedule(vars)
-    else:
-        delete_schedule()
+    # Task Scheduler is best-effort: a COM error here (e.g. a missing task)
+    # must never block the config file from being written below.
+    try:
+        if temp["schedule"]:
+            set_schedule(vars)
+        else:
+            delete_schedule()
+    except Exception as e:
+        logging.warning(f"Schedule update failed (config will still save): {e}")
 
     with open(Data.CONFIG, "w") as file:
         file.write(json.dumps(temp))

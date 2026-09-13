@@ -248,12 +248,11 @@ CONFIG_ITEMS = {
     "ai_api_key": Item("aiApiKey", STRING, StringVar, str),
     "ai_model": Item("aiModel", STRING, StringVar, str),
     "ai_temperature": Item("aiTemperature", Schema(Union(int, float)), DoubleVar, float),
-    "ai_max_tokens": Item("aiMaxTokens", NONNEGATIVE, IntVar, int),
-    "ai_system_prompt": Item("aiSystemPrompt", STRING, StringVar, str),
     # AI Vision
     "ai_vision_enabled": Item("aiVisionEnabled", BOOLEAN, BooleanVar, bool),
     "ai_vision_pre_analysis": Item("aiVisionPreAnalysis", BOOLEAN, BooleanVar, bool),
     "ai_vision_samples": Item("aiVisionSamples", NONNEGATIVE, IntVar, int),
+    "ai_vision_mood_themes": Item("aiVisionMoodThemes", BOOLEAN, BooleanVar, bool),
     # AI Forced View
     "ai_forced_view_enabled": Item("aiForcedViewEnabled", BOOLEAN, BooleanVar, bool),
     "ai_forced_view_frequency": Item("aiForcedViewFrequency", NONNEGATIVE, IntVar, int),
@@ -265,19 +264,25 @@ CONFIG_ITEMS = {
     "ai_forced_tts_frequency": Item("aiForcedTtsFrequency", NONNEGATIVE, IntVar, int),
     "ai_forced_tts_min_interval": Item("aiForcedTtsMinInterval", NONNEGATIVE, IntVar, int),
     "ai_tts_enabled": Item("aiTtsEnabled", BOOLEAN, BooleanVar, bool),
+    # TTS engine selection — mutually exclusive; both can be on, but only one is used
+    "ai_edge_tts_enabled": Item("aiEdgeTtsEnabled", BOOLEAN, BooleanVar, bool),
     "ai_pocket_tts_enabled": Item("aiPocketTtsEnabled", BOOLEAN, BooleanVar, bool),
+    "ai_tts_voice": Item("aiTtsVoice", STRING, StringVar, str),
+    "ai_pocket_tts_builtin_voice": Item("aiPocketTtsBuiltinVoice", STRING, StringVar, str),
+    "ai_pocket_tts_clone_voice": Item("aiPocketTtsCloneVoice", STRING, StringVar, str),
+    "ai_pocket_tts_voice_source": Item("aiPocketTtsVoiceSource", STRING, StringVar, str),
     "ai_pocket_tts_voice_file": Item("aiPocketTtsVoiceFile", STRING, StringVar, str),
     "ai_cum_override_enabled": Item("aiCumOverrideEnabled", BOOLEAN, BooleanVar, bool),
     "ai_captions_enabled": Item("aiCaptionsEnabled", BOOLEAN, BooleanVar, bool),
-    "ai_tts_voice": Item("aiTtsVoice", STRING, StringVar, str),
     "ai_corruption_bar": Item("aiCorruptionBar", BOOLEAN, BooleanVar, bool),
     # AI Character Cards & Session
     "ai_character_card": Item("aiCharacterCard", STRING, StringVar, str),
     "ai_user_description": Item("aiUserDescription", STRING, StringVar, str),
     # AI User Descriptors (for TTS prompt personalization)
     "user_sex": Item("userSex", Schema(Union("not_set", "boy", "girl")), StringVar, str),
-    "user_cock_size": Item("userCockSize", Schema(Union("not_set", "small", "medium", "large")), StringVar, str),
-    "user_testicle_size": Item("userTesticleSize", Schema(Union("not_set", "small", "medium", "large")), StringVar, str),
+    "user_cock_size": Item("userCockSize", Schema(Union("not_set", "none", "small", "medium", "large", "huge")), StringVar, str),
+    "user_testicle_size": Item("userTesticleSize", Schema(Union("not_set", "none", "small", "medium", "large", "huge")), StringVar, str),
+    "user_pussy": Item("userPussy", Schema(Union("not_set", "none", "tight", "loose", "gaping")), StringVar, str),
     "user_breast_size": Item("userBreastSize", Schema(Union("not_set", "none", "small", "perky", "large", "massive")), StringVar, str),
     "user_nicknames": Item("userNicknames", STRING, StringVar, str),
 }
