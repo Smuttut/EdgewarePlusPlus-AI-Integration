@@ -535,40 +535,40 @@ TIER_INSTRUCTIONS: dict[tuple[str, int], str] = {
 # centralized session-state block all read this now.) Each value is a
 # tier-aware directive: tone + suggested actions + a word cap.
 TIER_PROMPTS: dict[tuple[str, int], str] = {
-    ("girl", 1): "Warm up. Be gentle and atmospheric — softly guide her to start touching.\\n"
-            "Suggested actions: rub clit softly, feel nipples getting hard, slide fingers between legs, squeeze breasts gently.\\n"
+    ("girl", 1): "Warm up. Be gentle and atmospheric — softly guide her to start touching.\n"
+            "Suggested actions: rub clit softly, feel nipples getting hard, slide fingers between legs, squeeze breasts gently.\n"
             "Pick ONE action. Build atmosphere. Max 20 words.",
-    ("girl", 2): "Start touching. Be more forward — gently command her to go further.\\n"
-            "Suggested actions: push fingers deeper, pinch nipples, squeeze breasts tighter, grind hips, spread legs wider.\\n"
+    ("girl", 2): "Start touching. Be more forward — gently command her to go further.\n"
+            "Suggested actions: push fingers deeper, pinch nipples, squeeze breasts tighter, grind hips, spread legs wider.\n"
             "Pick ONE action. Guide her. Max 20 words.",
-    ("girl", 3): "Getting serious. Be firmer and more direct — no more whispering.\\n"
-            "She's already touching herself, so don't tell her to grab anything.\\n"
-            "Suggested actions: rub faster, go deeper, hump air, lick fingers, grind harder.\\n"
+    ("girl", 3): "Getting serious. Be firmer and more direct — no more whispering.\n"
+            "She's already touching herself, so don't tell her to grab anything.\n"
+            "Suggested actions: rub faster, go deeper, hump air, lick fingers, grind harder.\n"
             "Vary your phrasing — don't repeat the same opener. Max 18 words.",
-    ("girl", 4): "Building pressure. Be urgent and demanding — she should feel the intensity.\\n"
-            "Suggested actions: pump faster, feel the wetness, squeeze yourself, don't stop.\\n"
+    ("girl", 4): "Building pressure. Be urgent and demanding — she should feel the intensity.\n"
+            "Suggested actions: pump faster, feel the wetness, squeeze yourself, don't stop.\n"
             "Mix it up: sometimes observe ('I can see you're getting wet'), sometimes command ('keep going'). Max 15 words.",
-    ("girl", 5): "Almost there. Be intense — she's right on the edge.\\n"
+    ("girl", 5): "Almost there. Be intense — she's right on the edge.\n"
             "Tell her to hold on, keep going, or don't stop. Be creative — no fixed menu of actions. Max 12 words.",
-    ("girl", 6): "Final level. She's about to cum right now — command her to release.\\n"
+    ("girl", 6): "Final level. She's about to cum right now — command her to release.\n"
             "Tell her how you want her to cum. Be creative — no fixed menu of actions. Max 10 words.",
-    ("boy", 1): "Warm up. Be gentle and atmospheric — softly guide him to start touching.\\n"
-            "Suggested actions: stroke cock slowly, fondle balls gently, feel dick getting hard, take a deep breath.\\n"
+    ("boy", 1): "Warm up. Be gentle and atmospheric — softly guide him to start touching.\n"
+            "Suggested actions: stroke cock slowly, fondle balls gently, feel dick getting hard, take a deep breath.\n"
             "Pick ONE action. Build atmosphere. Max 20 words.",
-    ("boy", 2): "Start touching. Be more forward — gently command him to go further.\\n"
-            "Suggested actions: stroke cock faster, squeeze dick, fondle balls, feel pre-cum leaking, grab tight.\\n"
+    ("boy", 2): "Start touching. Be more forward — gently command him to go further.\n"
+            "Suggested actions: stroke cock faster, squeeze dick, fondle balls, feel pre-cum leaking, grab tight.\n"
             "Pick ONE action. Guide him. Max 20 words.",
-    ("boy", 3): "Getting serious. Be firmer and more direct — no more whispering.\\n"
-            "He's already touching himself, so don't tell him to grab his cock.\\n"
-            "Suggested actions: jerk faster, change grip, hump air, feel cum building, squeeze balls.\\n"
+    ("boy", 3): "Getting serious. Be firmer and more direct — no more whispering.\n"
+            "He's already touching himself, so don't tell him to grab his cock.\n"
+            "Suggested actions: jerk faster, change grip, hump air, feel cum building, squeeze balls.\n"
             "Vary your phrasing — don't repeat the same opener. Max 18 words.",
-    ("boy", 4): "Building pressure. Be urgent and demanding — he should feel the intensity.\\n"
-            "Suggested actions: pump faster, feel the pre-cum, squeeze yourself, don't stop.\\n"
+    ("boy", 4): "Building pressure. Be urgent and demanding — he should feel the intensity.\n"
+            "Suggested actions: pump faster, feel the pre-cum, squeeze yourself, don't stop.\n"
             "Mix it up: sometimes observe ('I can see you're almost there'), sometimes command ('keep going'). Max 15 words.",
-    ("boy", 5): "Almost there. Be intense — make him feel cum is right there.\\n"
-            "Suggested actions: pump faster, hold it in, don't stop now, feel it building.\\n"
+    ("boy", 5): "Almost there. Be intense — make him feel cum is right there.\n"
+            "Suggested actions: pump faster, hold it in, don't stop now, feel it building.\n"
             "Mix it up: 'Are you about to cum?', 'I can see you're almost there', 'keep those pumps steady', 'don't let go yet'. Max 12 words.",
-    ("boy", 6): "Final level. He's about to cum right now — command him to release.\\n"
+    ("boy", 6): "Final level. He's about to cum right now — command him to release.\n"
             "Tell him how you want him to cum. Be creative — no fixed menu of actions. Max 10 words.",
 }
 
@@ -1906,6 +1906,50 @@ Match descriptors to what the user set:
             special_context = "hypno"
 
         return (tier_num, tier_desc, special_context)
+    def _session_state_block(self, level: int, popup_count: int | None = None) -> str:
+        """The '## Session State' block: current level, the tier escalation
+        directive (one TIER_PROMPTS table), the Close!/Cumming! button override
+        (which boosts the escalation tier + tells the model to react), and the
+        denial/hypno level context. The escalation and button override live here
+        centrally instead of being re-derived in each prompt builder."""
+        max_level = getattr(self, "max_corruption_level", 12) or 12
+        tier_num, tier_desc, special_context = self._get_tier(level)
+
+        sex = self.settings.user_sex or "not_set"
+        sex_key = sex if sex != "not_set" else "boy"
+
+        # Close!/Cumming! button override — boosts the escalation tier.
+        override_state = self.state.cum_override_state
+        if override_state == "close":
+            tier_num = 5
+        elif override_state == "cumming":
+            tier_num = 6
+
+        # The tier escalation directive — one table, centrally.
+        tier_prompt = TIER_PROMPTS.get((sex_key, tier_num), TIER_PROMPTS[("boy", 3)])
+
+        lines = [f"Level: {level}/{max_level}"]
+        if popup_count is not None:
+            lines.append(f"Popups: {popup_count}")
+        lines.append(f"Intensity: {tier_desc}")
+        lines.append(tier_prompt)
+
+        if override_state == "close":
+            lines.append(
+                f"User state: Close to orgasm — fighting the urge to cum! "
+                f"(Level {level} of {max_level} — that's early if you're not near the end.)"
+            )
+        elif override_state == "cumming":
+            lines.append(
+                f"User state: Actively cumming right now! (Level {level} of {max_level}.)"
+            )
+
+        if special_context == "denial":
+            lines.append("Level context: This is a DENIAL level — remind them they can't cum yet!")
+        elif special_context == "hypno":
+            lines.append("Level context: This is a HYPNO level — tell them they're hypnotized and drooling!")
+
+        return "\n".join(lines)
 
     def _build_forced_view_prompt(self, level: int, mood_name: str = "", mood_theme: str = "") -> str:
         """Build a tier-aware forced view vision prompt.
