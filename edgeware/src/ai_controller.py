@@ -1906,6 +1906,86 @@ Match descriptors to what the user set:
             special_context = "hypno"
 
         return (tier_num, tier_desc, special_context)
+    def _user_anatomy(self) -> dict:
+        """Full picture of the user's anatomy: cock/testicles/pussy/breasts dict.
+
+        Explicit picks (including "none" — a real, positive statement the
+        model can read) are kept as-is. Any part never picked ("not_set") is
+        inferred from the sex setting, so the model ALWAYS gets a complete,
+        explicit anatomy statement — never "not_set", never an omission for
+        it to guess (the guess was the male default). Trans-safe: a girl with
+        both simply has both fields explicitly set."""
+        sex = self.settings.user_sex or "not_set"
+        values = {
+            "cock": self.settings.user_cock_size or "not_set",
+            "testicles": self.settings.user_testicle_size or "not_set",
+            "pussy": self.settings.user_pussy or "not_set",
+            "breasts": self.settings.user_breast_size or "not_set",
+        }
+        if sex == "girl":
+            defaults = {"pussy": "tight", "cock": "none", "testicles": "none", "breasts": "none"}
+        elif sex == "boy":
+            defaults = {"pussy": "none", "cock": "medium", "testicles": "medium", "breasts": "none"}
+        else:  # sex never picked — neutral, fabricates nothing
+            defaults = {"pussy": "none", "cock": "medium", "testicles": "medium", "breasts": "none"}
+        for field, value in list(values.items()):
+            if value == "not_set":
+                values[field] = defaults[field]
+        return values
+
+    def _user_descriptor_line(self) -> str:
+        """Natural anatomy sentence: 'The user is a GIRL with a TIGHT PUSSY and
+        MASSIVE BREASTS.' — used in every AI/TTS prompt (level caption, level
+        config, all TTS voice lines). Positive + complete, no key=value, no
+        "none": the model never sees tokens for parts it lacks (e.g. the word
+        'cock' in a girl's prompt), so there is nothing to default to. Trans-safe:
+        a girl with both simply has both stated."""
+        sex = self.settings.user_sex or "not_set"
+        anatomy = self._user_anatomy()
+        sex_word = {"girl": "GIRL", "boy": "BOY"}.get(sex, "PERSON")
+        parts = []
+        if anatomy["pussy"] != "none":
+            parts.append(f"a {anatomy['pussy'].upper()} PUSSY")
+        if anatomy["cock"] != "none":
+            parts.append(f"a {anatomy['cock'].upper()} COCK")
+        if anatomy["testicles"] != "none":
+            parts.append(f"{anatomy['testicles'].upper()} BALLS")
+        if anatomy["breasts"] != "none":
+            parts.append(f"{anatomy['breasts'].upper()} BREASTS")
+        if not parts:
+            return f"The user is a {sex_word}."
+        joined = " and ".join(parts[-2:]) if len(parts) > 1 else parts[0]
+        if len(parts) > 2:
+            joined = ", ".join(parts[:-2]) + ", " + joined
+        return f"The user is a {sex_word} with {joined}."
+
+    def _nickname_line(self) -> str:
+        """Nickname line with the standard ~33% roll (fresh per call).
+        Empty when the user has no nicknames or the roll fails."""
+        user_nicknames = self.settings.user_nicknames or ""
+        nicknames = [n.strip() for n in user_nicknames.split(",") if n.strip()]
+        if nicknames and random.random() < 0.33:
+            return f"Nicknames: {', '.join(nicknames)}"
+        return ""
+
+    def _how_you_speak_block(self) -> str:
+        """Few-shot grounding: 1-2 randomly picked character dialogue examples
+        under a 'How you speak' header. Empty string when the card has no
+        usable examples."""
+        examples = self.character_card.examples or []
+        if not examples:
+            return ""
+        num = min(len(examples), 2)
+        selected = random.sample(examples, num)
+        lines = []
+        for ex in selected:
+            assistant_part = ex.get("assistant", ex.get("to", ""))
+            if assistant_part:
+                lines.append(f"  You: {assistant_part}")
+        if not lines:
+            return ""
+        return "## How you speak (examples)\n" + "\n".join(lines)
+
     def _session_state_block(self, level: int, popup_count: int | None = None) -> str:
         """The '## Session State' block: current level, the tier escalation
         directive (one TIER_PROMPTS table), the Close!/Cumming! button override
