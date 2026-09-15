@@ -1986,6 +1986,78 @@ Match descriptors to what the user set:
             return ""
         return "## How you speak (examples)\n" + "\n".join(lines)
 
+    def build_session_prompt(self, task_text: str, popup_count: int | None = None, level: int | None = None) -> str:
+        """Assemble the full centralized system prompt for one AI/TTS trigger.
+
+        Every section is computed fresh and appended ONLY when it has content,
+        so a sparse session (no card, no nicknames, no mood, no recent history)
+        yields a short prompt with no dead sections. The trigger's task text is
+        always the LAST thing the model reads, after a '---' separator — so the
+        model never mistakes context for instructions, and each trigger's JSON
+        contract stays verbatim at the bottom.
+
+        `level` (optional): the corruption level to render in the Session State
+        block. Pass the NEW level explicitly for the level-up caption (the state
+        may not be updated yet); leave it None for every other trigger and it
+        falls back to the live state level.
+
+        `popup_count` (optional): the current popup count, rendered as a
+        'Popups: N' line inside the Session State block when provided.
+        """
+        sections: list[str] = [SHARED_CORE]
+
+        # Character Identity — name + personality + description + scenario +
+        # creator_notes. Examples are EXCLUDED here; they are injected
+        # separately under "How you speak" (1-2 random) so the model treats
+        # them as style, not canon.
+        card = self.character_card
+        if card is not None:
+            overlay = card.system_prompt_overlay(include_examples=False)
+            if overlay:
+                sections.append(overlay)
+
+        # How you speak — 1-2 random dialogue examples (few-shot grounding).
+        # The block self-headers with "## How you speak (examples)".
+        how_you_speak = self._how_you_speak_block()
+        if how_you_speak:
+            sections.append(how_you_speak)
+
+        # The User — anatomy line (always present) + nickname (33% roll).
+        user_section = "## The User\n" + self._user_descriptor_line()
+        nickname = self._nickname_line()
+        if nickname:
+            user_section += "\n" + nickname
+        sections.append(user_section)
+
+        # User Note — the user's own custom prompt injection (aiUserDescription).
+        injection = (self.settings.ai_user_description or "").strip()
+        if injection:
+            sections.append("## User Note\n" + injection)
+
+        # Session State — level, intensity tier, escalation directive,
+        # Close!/Cumming! override, DENIAL/HYPNO level context.
+        state_level = level if level is not None else self.state.corruption_level
+        sections.append("## Session State\n" + self._session_state_block(state_level, popup_count=popup_count))
+
+        # The Current Scene — active mood themes + the content instruction.
+        mood_block = self._active_mood_themes()
+        if mood_block:
+            scene = "## The Current Scene\n" + mood_block
+            content_instruction = self._mood_content_instruction()
+            if content_instruction:
+                scene += "\n" + content_instruction
+            sections.append(scene)
+
+        # RECENTLY SAID — rolling de-dup block (voice lines + captions). The
+        # block carries its own subheading ("RECENTLY SAID — do NOT repeat...")
+        # directly under the section header.
+        recently_said = self._recently_said_block()
+        if recently_said:
+            sections.append("## RECENTLY SAID\n" + recently_said.strip("\n"))
+
+        # The task text is ALWAYS last, after the separator.
+        return "\n\n".join(sections) + "\n\n---\n\n" + task_text
+
     def _session_state_block(self, level: int, popup_count: int | None = None) -> str:
         """The '## Session State' block: current level, the tier escalation
         directive (one TIER_PROMPTS table), the Close!/Cumming! button override
