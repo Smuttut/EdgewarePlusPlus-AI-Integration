@@ -2172,86 +2172,17 @@ Match descriptors to what the user set:
         return "\n".join(lines)
 
     def _build_forced_view_prompt(self, level: int, mood_name: str = "", mood_theme: str = "") -> str:
-        """Build a tier-aware forced view vision prompt.
+        """Build the tier-aware forced view vision prompt.
 
-        Injects user descriptors, tier intensity, and nickname (same logic as forced TTS).
-        mood_name / mood_theme (optional) prime the vision model with what the
-        mood is about, so it reads the anatomy/subject in context (e.g. a
-        "girlcock" futanari image is understood as the girl's own penis).
-        """
-        tier_num, tier_desc, special_context = self._get_tier(level)
-
-        # User descriptors — same as forced TTS
-        user_sex = self.settings.user_sex or "not_set"
-        user_cock_size = self.settings.user_cock_size or "not_set"
-        user_testicle_size = self.settings.user_testicle_size or "not_set"
-        user_breast_size = self.settings.user_breast_size or "not_set"
-        user_nicknames = self.settings.user_nicknames or ""
-        user_description = self.settings.ai_user_description or ""
-
-        # Tier-specific intensity instructions — gender-specific (6 tiers)
-        tier_instructions = {
-            ("girl", 1): "Be gentle and playful — tell her to rub her clit softly, feel her nipples getting hard, admire the images.",
-            ("girl", 2): "Be more forward — tell her to push her fingers deeper, pinch her nipples, squeeze her breasts.",
-            ("girl", 3): "Be firmer — tell her to go faster, no more teasing, get serious.",
-            ("girl", 4): "Be urgent and demanding — tell her to finger herself faster, grind her hips, feel her pussy getting wet.",
-            ("girl", 5): "Be intense — make her feel cum is right there, tell her to hold on.",
-            ("girl", 6): "Command her to cum — tell her to squeeze her breasts, rub her clit, let it all out.",
-            ("boy", 1): "Be gentle and playful — tell him to stroke his cock slowly, fondle his balls, admire the images.",
-            ("boy", 2): "Be more forward — tell him to stroke his cock faster, squeeze his dick, feel pre-cum leaking.",
-            ("boy", 3): "Be firmer — tell him to go faster, no more teasing, get serious.",
-            ("boy", 4): "Be urgent and demanding — tell him to jerk it faster, grab his cock, feel cum building.",
-            ("boy", 5): "Be intense — make him feel cum is right there, tell him to hold on.",
-            ("boy", 6): "Command him to cum — tell him to squeeze his cock, stroke it fast, let it all out.",
-        }
-        # Cum override state — boosts intensity if user is close/cumming
-        override_state = self.state.cum_override_state
-        if override_state == "close":
-            tier_num = 5
-        elif override_state == "cumming":
-            tier_num = 6
-
-        sex_key = user_sex if user_sex != "not_set" else "boy"
-        tier_instruction = tier_instructions.get((sex_key, tier_num), tier_instructions[("boy", 3)])
-        # Special level context
-        special_instruction = ""
-        if special_context == "denial":
-            special_instruction = " Tell them they can't cum yet — they're being denied!"
-        elif special_context == "hypno":
-            special_instruction = " Tell them they're getting hypnotized — drool and goon!"
-
-        # Override context line
-        max_level = getattr(self, 'max_corruption_level', 12) or 12
-        override_line = ""
-        if override_state == "close":
-            override_line = f"User state: Close to orgasm — fighting the urge to cum! (Level {level} of {max_level} — that's early if you're not near the end.)\n"
-        elif override_state == "cumming":
-            override_line = f"User state: Actively cumming right now! (Level {level} of {max_level}.)\n"
-
-        # Descriptors — each has 33% chance to appear (prevents repetitive TTS)
-        descriptors = []
-        if random.random() < 0.33 and user_cock_size != "not_set":
-            descriptors.append(f"cock={user_cock_size}")
-        if random.random() < 0.33 and user_testicle_size != "not_set":
-            descriptors.append(f"testicles={user_testicle_size}")
-        if random.random() < 0.33 and user_breast_size != "not_set":
-            descriptors.append(f"breasts={user_breast_size}")
-        descriptor_line = ", ".join(descriptors) if descriptors else "no specific descriptors"
-
-        # Nicknames — only include ~33% of the time (same as forced TTS)
-        nickname_line = ""
-        nicknames = [n.strip() for n in user_nicknames.split(",") if n.strip()]
-        if nicknames and random.random() < 0.33:
-            nickname_line = f"Nicknames: {', '.join(nicknames)}\n"
-
-        # About user — inject if set
-        about_user_line = ""
-        if user_description.strip():
-            about_user_line = f"About user: {user_description.strip()}\n"
-
-        # Mood context — primes the vision model with what this mood is about,
-        # AND tells it to center its comment on that content (active instruction,
-        # not just background, so the comment actually references the mood).
+        Identity, anatomy, nicknames, the tier escalation, and dedup all come
+        from the centralized session prompt now. What stays here: the vision
+        task (describe the image, then tell the user how to apply it to THEIR
+        body), the per-image mood context (mood_name + mood_theme — which image
+        it is, that's per-image state not per-session), and the first-person
+        anchor. The returned prompt is the centralized prompt + this task."""
+        # Per-image mood context — primes the vision model with what THIS mood is
+        # about, and tells it to center its comment on that content (active
+        # instruction, not just background, so the comment references the mood).
         mood_context = ""
         if mood_name:
             if mood_theme:
@@ -2269,140 +2200,29 @@ Match descriptors to what the user set:
                     f"content's context. Center your comment on what you actually see in this image.\n\n"
                 )
 
-        # Character card identity — so forced view speaks AS the character, not
-        # as a generic narrator (the same voice block forced TTS gets). Without this
-        # the model has no first-person anchor and externalizes the role.
-        card = self.character_card
-        char_name = card.name or "AI"
-        char_persona = card.personality or ""
-        char_description = card.description or ""
-        char_examples = card.examples or []
-
-        # Character examples as few-shot grounding (1-2 examples max) — same as forced TTS
-        example_section = ""
-        if char_examples:
-            num_examples = min(len(char_examples), 2)
-            selected = random.sample(char_examples, num_examples)
-            example_lines = []
-            for ex in selected:
-                assistant_part = ex.get("assistant", ex.get("to", ""))
-                if assistant_part:
-                    example_lines.append(f"  You: {assistant_part}")
-            if example_lines:
-                example_section = f"\n## How you speak (examples):\n" + "\n".join(example_lines)
-
-        identity_block = (
-            f"## Your Voice\n"
-            f"You are {char_name}, running this masturbation session.\n"
-            f"Personality: {char_persona}\n"
-            f"{f'About you: {char_description}\n' if char_description else ''}"
-            f"{example_section}\n"
-            f"You ARE {char_name} — when the content or the role implies the character, you are that person: "
-            f"refer to yourself in the first person, never the third person. Speak to the user as yourself.\n\n"
-        )
-
-        return (
-            f"You are running a masturbation session. The user is looking at images — describe what's sexy in the image, then tell the user how to imagine it applied to THEIR own body and what to do with their hands.\n"
-            f"{identity_block}"
+        task_text = (
+            f"## Task\n"
+            f"The user is looking at the images in these popups. Describe what's sexy in the image, "
+            f"then tell the user how to imagine it applied to THEIR own body and what to do with their hands.\n\n"
             f"{mood_context}"
-            f"User: sex={user_sex}, {descriptor_line}.\n"
-            f"{about_user_line}"
-            f"{nickname_line}"
-            f"Current tier: {tier_desc}. {tier_instruction}{special_instruction}\n"
-            f"{override_line}"
-            f"{self._recently_said_block()}"
-            f"Standing rules:\n"
-            f"- Vary your opening phrases. Don't always start with 'Look at' or 'See' — use 'Notice how', 'Check out', 'I bet you can feel', 'Imagine', 'Picture that'.\n"
-            f"- The user is already touching themselves. Don't tell them to grab anything.\n"
-            f"- If user state shows they're close or cumming, REACT to it — act surprised, tease, or push them harder.\n\n"
-            f"Let your personality shape HOW you tease — be yourself.\n\n"
-            f"Examples:\n"
-            f"- User is girl, image shows big cock: 'Look at that huge cock honey, imagine the taste~ how it would fill you up~'\n"
-            f"- User is boy, image shows girl squeezing breasts: 'Look at those heavy tits~ squeeze your cock and imagine sliding it between those soft warm breasts~'\n\n"
-            f'Return ONLY a JSON object like: {{"comment": "Look at those blue breasts~ I bet you\'re leaking just staring at them~", "focus": "blue breasts, teasing"}}'
+            f"You ARE this character — when the content or the role implies the character, you are that person: "
+            f"refer to yourself in the first person, never the third person. Speak to the user as yourself.\n"
+            f"Let your personality shape HOW you tease — be yourself.\n"
+            f"Return ONLY a JSON object like: {{\"comment\": \"...\", \"focus\": \"...\"}} (comment = the teasing "
+            f"line about the image, focus = the anatomy/content you commented on, a few words)"
         )
+        # level is NOT passed — this runs live, so Session State uses the
+        # current corruption_level. (The level parameter stays for the tier
+        # escalation context the old builder derived from it; the assembler
+        # now owns the tier from live state.)
+        return self.build_session_prompt(task_text)
 
     def _build_burst_tts_prompt(self, phase: str) -> str:
         """Build a focused prompt for buttonless burst TTS line generation.
-        
+
         phase: 'start' (burst begins) or 'end' (burst ends, popups close).
-        """
-        level = self.state.corruption_level
-        popup_count = self.state.popup_number
-        
-        # Character card info
-        card = self.character_card
-        char_name = card.name or "AI"
-        char_persona = card.personality or ""
-        char_description = card.description or ""
-        char_examples = card.examples or []
-        
-        # User descriptors
-        user_sex = self.settings.user_sex or "not_set"
-        user_cock_size = self.settings.user_cock_size or "not_set"
-        user_testicle_size = self.settings.user_testicle_size or "not_set"
-        user_breast_size = self.settings.user_breast_size or "not_set"
-        user_nicknames = self.settings.user_nicknames or ""
-        user_description = self.settings.ai_user_description or ""
-        
-        # Descriptors — each has 33% chance to appear (prevents repetitive TTS)
-        descriptors = []
-        if random.random() < 0.33 and user_cock_size != "not_set":
-            descriptors.append(f"cock={user_cock_size}")
-        if random.random() < 0.33 and user_testicle_size != "not_set":
-            descriptors.append(f"testicles={user_testicle_size}")
-        if random.random() < 0.33 and user_breast_size != "not_set":
-            descriptors.append(f"breasts={user_breast_size}")
-        descriptor_line = ", ".join(descriptors) if descriptors else "no specific descriptors"
-
-        # Nicknames
-        nicknames = [n.strip() for n in user_nicknames.split(",") if n.strip()]
-        nickname_line = ""
-        if nicknames and random.random() < 0.33:
-            nickname_line = f"Nicknames: {', '.join(nicknames)}\n"
-
-        # About user — inject if set
-        about_user_line = ""
-        if user_description.strip():
-            about_user_line = f"About user: {user_description.strip()}\n"
-        
-        # Standing rules — injected into all TTS prompts
-        standing_rules = (
-            "Standing rules:\\n"
-            "- The user is already touching themselves. Tiers 2+: don't tell them to grab their cock or pussy — they're already on it.\\n"
-            "- Vary your opening phrases every time. Don't start with the same words repeatedly.\\n"
-            "- If user state shows they're close or cumming, REACT to it — act surprised, tease, or push them harder.\\n"
-        )
-
-        # Tier assignment
-        tier_num, tier_desc, special_context = self._get_tier(level)
-
-        # Cum override state
-        override_state = self.state.cum_override_state
-        
-        # Special level context
-        special_instruction = ""
-        if special_context == "denial":
-            special_instruction = "\nThis is a DENIAL level — remind them they can't cum yet!"
-        elif special_context == "hypno":
-            special_instruction = "\nThis is a HYPNO level — tell them they're hypnotized and drooling!"
-        
-        max_level = getattr(self, 'max_corruption_level', 12) or 12
-        
-        # Character examples as few-shot grounding
-        example_section = ""
-        if char_examples:
-            num_examples = min(len(char_examples), 2)
-            selected = random.sample(char_examples, num_examples)
-            example_lines = []
-            for ex in selected:
-                assistant_part = ex.get("assistant", ex.get("to", ""))
-                if assistant_part:
-                    example_lines.append(f'  You: {assistant_part}')
-            if example_lines:
-                example_section = f"\n## How you speak:\n" + "\n".join(example_lines)
-
-        # Phase-specific instructions
+        The centralized session prompt owns identity, anatomy, scene, and
+        dedup; only the phase instruction + JSON contract stay here."""
         if phase == "start":
             phase_instruction = (
                 "You just removed all close buttons from the popups and made them unclickable. "
@@ -2414,45 +2234,16 @@ Match descriptors to what the user set:
                 "Tell the user the buttons are back and they can close the popups now. "
                 "Make it clear and direct."
             )
-        
-        # Override context for the AI
-        override_line = ""
-        if override_state == "close":
-            override_line = f"User state: Close to orgasm — fighting the urge to cum! (Level {level} of {max_level} — that's early if you're not near the end.)\n"
-        elif override_state == "cumming":
-            override_line = f"User state: Actively cumming right now! (Level {level} of {max_level}.)\n"
 
-        # Standing rules
-        standing_rules = (
-            "Standing rules:\n"
-            "- The user is already touching themselves. Don't tell them to grab anything.\n"
-            "- Vary your opening phrases every time.\n"
-            "- If user state shows they're close or cumming, REACT to it — act surprised, tease, or push them harder.\n"
-        )
-
-        return (
-            f"## Your Voice\n"
-            f"You are {char_name}, controlling a masturbation session.\n"
-            f"Personality: {char_persona}\n"
-            f"{f'About you: {char_description}\n' if char_description else ''}"
-            f"{example_section}\n"
-            f"## Current State\n"
-            f"Level: {level}/{max_level} | Popups: {popup_count} | Intensity: {tier_desc}{special_instruction}\n"
-            f"{override_line}"
-            f"{self._active_mood_themes()}"
-            f"User: sex={user_sex}, {descriptor_line}.\n"
-            f"{about_user_line}"
-            f"{nickname_line}"
-            f"{standing_rules}\n"
-            f"{self._recently_said_block()}"
+        task_text = (
             f"## Task\n"
-            f"{self._mood_content_instruction()}"
-            f"{phase_instruction}\n\n"
+            f"{phase_instruction}\n"
+            f"Write ONE short, lewd teasing line for this moment (max 15 words).\n"
             f"Speak TO the user about THEIR body, not yours.\n"
             f"Let your personality shape HOW you tease — be yourself.\n"
-            f"Return ONLY a JSON object with a 'text' field.\n"
-            f'Example: {{"text": "No buttons now~ Just let them fill you up~"}}'
+            f"Return ONLY a JSON object with a 'text' field."
         )
+        return self.build_session_prompt(task_text)
     
     def _generate_burst_tts(self, phase: str, fallback_line: str, on_queued=None) -> None:
         """Make a lightweight text-only API call to generate a burst TTS line.
@@ -2509,103 +2300,40 @@ Match descriptors to what the user set:
                 on_queued()
     
     def _generate_spam_tts(self) -> None:
-        """Make a lightweight text-only API call to generate a spam-close TTS tease."""
+        """Make a lightweight text-only API call to generate a spam-close TTS tease.
+
+        The centralized session prompt owns identity, anatomy, scene, and
+        dedup; only the spam-close tease task + JSON contract stay here."""
         api_url = self.settings.ai_api_url
         api_key = self.settings.ai_api_key
         model = self.settings.ai_model
-        
-        level = self.state.corruption_level
-        popup_count = self.state.popup_number
-        
-        # Character card info
-        card = self.character_card
-        char_name = card.name or "AI"
-        char_persona = card.personality or ""
-        
-        # User descriptors
-        user_sex = self.settings.user_sex or "not_set"
-        user_cock_size = self.settings.user_cock_size or "not_set"
-        user_testicle_size = self.settings.user_testicle_size or "not_set"
-        user_breast_size = self.settings.user_breast_size or "not_set"
-        user_nicknames = self.settings.user_nicknames or ""
-        user_description = self.settings.ai_user_description or ""
-        
-        # Descriptors — each has 33% chance to appear
-        descriptors = []
-        if random.random() < 0.33 and user_cock_size != "not_set":
-            descriptors.append(f"cock={user_cock_size}")
-        if random.random() < 0.33 and user_testicle_size != "not_set":
-            descriptors.append(f"testicles={user_testicle_size}")
-        if random.random() < 0.33 and user_breast_size != "not_set":
-            descriptors.append(f"breasts={user_breast_size}")
-        descriptor_line = ", ".join(descriptors) if descriptors else "no specific descriptors"
-        
-        # Nicknames
-        nicknames = [n.strip() for n in user_nicknames.split(",") if n.strip()]
-        nickname_line = ""
-        if nicknames and random.random() < 0.33:
-            nickname_line = f"Nicknames: {', '.join(nicknames)}\n"
-        
-        # About user
-        about_user_line = ""
-        if user_description.strip():
-            about_user_line = f"About user: {user_description.strip()}\n"
-        
-        # Standing rules — injected into all TTS prompts
-        standing_rules = (
-            "Standing rules:\\n"
-            "- The user is already touching themselves. Tiers 2+: don't tell them to grab their cock or pussy — they're already on it.\\n"
-            "- Vary your opening phrases every time. Don't start with the same words repeatedly.\\n"
-            "- If user state shows they're close or cumming, REACT to it — act surprised, tease, or push them harder.\\n"
+
+        task_text = (
+            f"## Task\n"
+            f"The user is spam-closing popups rapidly — they can't keep up. Tease them about being "
+            f"overwhelmed, too slow, or outpaced by the popups. Pick a fresh angle each time; don't "
+            f"just rephrase a chase metaphor.\n"
+            f"Write ONE short, lewd teasing line (max 15 words).\n"
+            f"Speak TO the user about THEIR body, not yours.\n"
+            f"Let your personality shape HOW you tease — be yourself.\n"
+            f"Return ONLY a JSON object with a 'text' field."
         )
+        prompt = self.build_session_prompt(task_text)
 
-        # Tier assignment
-        tier_num, tier_desc, special_context = self._get_tier(level)
-
-        # Cum override state
-        override_state = self.state.cum_override_state
-        
-        # Special level context
-        special_instruction = ""
-        if special_context == "denial":
-            special_instruction = "\nThis is a DENIAL level — remind them they can't cum yet!"
-        elif special_context == "hypno":
-            special_instruction = "\nThis is a HYPNO level — tell them they're hypnotized and drooling!"
-        
-        max_level = getattr(self, 'max_corruption_level', 12) or 12
-        
-        fallback = "Stop closing them so fast, you'll miss the good stuff~"
-        
         messages = [
-            {"role": "system", "content": (
-                f"You are {char_name}, controlling a masturbation session.\n"
-                f"{char_persona}\n\n"
-                f"User: sex={user_sex}, {descriptor_line}.\n"
-                f"{about_user_line}"
-                f"{nickname_line}"
-                f"Current state: corruption level {level}/{max_level}, {popup_count} popups open.\n"
-                f"{self._active_mood_themes()}"
-                f"Intensity: {tier_desc}{special_instruction}\n"
-                f"{f'User state: Close to orgasm — fighting the urge to cum! (Level {level} of {max_level}.)\n' if override_state == 'close' else ''}"
-                f"{f'User state: Actively cumming right now! (Level {level} of {max_level}.)\n' if override_state == 'cumming' else ''}"
-                f"{standing_rules}\n"
-                f"{self._recently_said_block()}"
-                f"{self._mood_content_instruction()}\n"
-                f"The user is spam-closing popups rapidly — they can't keep up. Tease them about being overwhelmed, too slow, or outpaced by the popups. Pick a fresh angle each time; don't just rephrase a chase metaphor.\n"
-                f"Speak TO the user about THEIR body, not yours.\n"
-                f"Let your personality shape HOW you tease — be yourself.\n"
-                f"Return ONLY a JSON object with a 'text' field containing a short, lewd teasing line (max 15 words).\n"
-            )},
+            {"role": "system", "content": prompt},
             {"role": "user", "content": "Generate a teasing line:"},
         ]
-        
+
+        fallback = "Stop closing them so fast, you'll miss the good stuff~"
+
         # Wait for main AI turn lock to release (up to 3 seconds)
         deadline = time.time() + 3
         while time.time() < deadline:
             if not self._ai_turn_lock.locked():
                 break
             time.sleep(0.1)
-        
+
         try:
             data = json.dumps({
                 "model": model,
@@ -2615,11 +2343,11 @@ Match descriptors to what the user set:
                 "response_format": {"type": "json_object"},
                 "chat_template_kwargs": {"enable_thinking": False},
             }).encode("utf-8")
-            
+
             headers = {"Content-Type": "application/json"}
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
-            
+
             req = urllib.request.Request(api_url, data=data, headers=headers)
             with urllib.request.urlopen(req, timeout=8) as resp:
                 result = json.loads(resp.read().decode("utf-8"))
@@ -2634,133 +2362,20 @@ Match descriptors to what the user set:
     
     def _build_forced_tts_prompt(self) -> str:
         """Build a focused prompt for forced TTS line generation.
-        
-        Structure:
-        1. Character identity + personality (primary, weighted heavily)
-        2. Character examples as few-shot grounding (if available)
-        3. Compact state data (minimal, secondary)
-        4. Tier intensity instruction (guides tone, not exact words)
-        """
-        level = self.state.corruption_level
-        popup_count = self.state.popup_number
 
-        # Character card info
-        card = self.character_card
-        char_name = card.name or "AI"
-        char_persona = card.personality or ""
-        char_description = card.description or ""
-        char_examples = card.examples or []
-
-        # User descriptors
-        user_sex = self.settings.user_sex or "not_set"
-        user_cock_size = self.settings.user_cock_size or "not_set"
-        user_testicle_size = self.settings.user_testicle_size or "not_set"
-        user_breast_size = self.settings.user_breast_size or "not_set"
-        user_nicknames = self.settings.user_nicknames or ""
-        user_description = self.settings.ai_user_description or ""
-
-        # Nicknames as list
-        nicknames = [n.strip() for n in user_nicknames.split(",") if n.strip()]
-
-        # Standing rules — injected into all TTS prompts
-        standing_rules = (
-            "Standing rules:\\n"
-            "- The user is already touching themselves. Tiers 2+: don't tell them to grab their cock or pussy — they're already on it.\\n"
-            "- Vary your opening phrases every time. Don't start with the same words repeatedly.\\n"
-            "- If user state shows they're close or cumming, REACT to it — act surprised, tease, or push them harder.\\n"
-        )
-
-        # Tier assignment
-        tier_num, tier_desc, special_context = self._get_tier(level)
-
-        # Cum override state — boosts TTS intensity if user is close/cumming
-        override_state = self.state.cum_override_state
-        sex_key = user_sex if user_sex != "not_set" else "boy"
-        if override_state == "close":
-            tier_prompt = self.TIER_PROMPTS.get((sex_key, 5), self.TIER_PROMPTS[("boy", 5)])
-            tier_desc = f"{tier_desc} (user is close to orgasm)"
-        elif override_state == "cumming":
-            tier_prompt = self.TIER_PROMPTS.get((sex_key, 6), self.TIER_PROMPTS[("boy", 6)])
-            tier_desc = f"{tier_desc} (user is actively cumming)"
-        else:
-            tier_prompt = self.TIER_PROMPTS.get((sex_key, tier_num), self.TIER_PROMPTS[("boy", 3)])
-
-        # Special level context
-        special_instruction = ""
-        if special_context == "denial":
-            special_instruction = "\nThis is a DENIAL level — tell them they can't cum yet!"
-        elif special_context == "hypno":
-            special_instruction = "\nThis is a HYPNO level — tell them they're getting hypnotized and drooling!"
-
-        # Descriptors — each has 33% chance to appear (prevents repetitive TTS)
-        descriptors = []
-        if random.random() < 0.33 and user_cock_size != "not_set":
-            descriptors.append(f"cock={user_cock_size}")
-        if random.random() < 0.33 and user_testicle_size != "not_set":
-            descriptors.append(f"testicles={user_testicle_size}")
-        if random.random() < 0.33 and user_breast_size != "not_set":
-            descriptors.append(f"breasts={user_breast_size}")
-        descriptor_line = ", ".join(descriptors) if descriptors else "no specific descriptors"
-
-        # Nicknames — only include ~33% of the time
-        nickname_line = ""
-        if nicknames and random.random() < 0.33:
-            nickname_line = f"Nicknames: {', '.join(nicknames)}\n"
-
-        # About user — inject if set
-        about_user_line = ""
-        if user_description.strip():
-            about_user_line = f"About user: {user_description.strip()}\n"
-
-        # Character examples as few-shot grounding (1-2 examples max)
-        example_section = ""
-        if char_examples:
-            # Pick 1-2 examples randomly to keep it fresh
-            num_examples = min(len(char_examples), 2)
-            selected = random.sample(char_examples, num_examples)
-            example_lines = []
-            for ex in selected:
-                user_part = ex.get("user", ex.get("from", ""))
-                assistant_part = ex.get("assistant", ex.get("to", ""))
-                if user_part and assistant_part:
-                    example_lines.append(f'  You: {assistant_part}')
-                elif assistant_part:
-                    example_lines.append(f'  You: {assistant_part}')
-            if example_lines:
-                example_section = f"\n## How you speak (examples):\n" + "\n".join(example_lines)
-
-        max_level = getattr(self, 'max_corruption_level', 12) or 12
-
-        # Override context for the AI
-        override_line = ""
-        if override_state == "close":
-            override_line = f"User state: Close to orgasm — fighting the urge to cum! (Level {level} of {max_level} — that's early if you're not near the end.)\n"
-        elif override_state == "cumming":
-            override_line = f"User state: Actively cumming right now! (Level {level} of {max_level}.)\n"
-
-        return (
-            f"## Your Voice\n"
-            f"You are {char_name}, controlling a masturbation session.\n"
-            f"Personality: {char_persona}\n"
-            f"{f'About you: {char_description}\n' if char_description else ''}"
-            f"{example_section}\n"
-            f"## Current State\n"
-            f"Level: {level}/{max_level} | Popups: {popup_count} | Intensity: {tier_desc}{special_instruction}\n"
-            f"{override_line}"
-            f"{self._active_mood_themes()}"
-            f"User: sex={user_sex}, {descriptor_line}.\n"
-            f"{about_user_line}"
-            f"{nickname_line}"
-            f"{standing_rules}\n"
-            f"{self._recently_said_block()}"
+        The centralized session prompt owns identity, anatomy, the tier
+        escalation, the Close!/Cumming! state, and dedup. What stays here:
+        the trigger framing (a periodic forced voice line while the user is
+        going) and the JSON contract. Routes with level=None (live state)."""
+        task_text = (
             f"## Task\n"
-            f"{self._mood_content_instruction()}"
-            f"{tier_prompt}\n\n"
+            f"This is a periodic forced voice line while the user is going — push them a little "
+            f"harder than the last one. Write ONE short, lewd teasing line (max 15 words).\n"
             f"Speak TO the user about THEIR body, not yours.\n"
             f"Let your personality shape HOW you tease — be yourself.\n"
-            f"Return ONLY a JSON object with a 'text' field.\n"
-            f'Example: {{"text": "Keep going~"}}'
+            f"Return ONLY a JSON object with a 'text' field."
         )
+        return self.build_session_prompt(task_text)
 
     def _generate_forced_tts(self, prompt: str) -> None:
         """Make a lightweight text-only API call to generate a forced TTS line."""
@@ -2828,54 +2443,26 @@ Match descriptors to what the user set:
     # ---- Vision helpers ----
 
     def _generate_level_up_tts(self, level: int) -> None:
-        """AI-generated level-up TTS — same pattern as forced TTS."""
+        """AI-generated level-up TTS — routed through the centralized session
+        prompt (same pattern as forced TTS). The level is explicit in the
+        task (this fires on the level-up moment); Session State itself uses
+        live state, matching the other live triggers."""
         api_url = self.settings.ai_api_url
         api_key = self.settings.ai_api_key
         model = self.settings.ai_model
 
-        card = self.character_card
-        char_name = card.name or "AI"
-        char_persona = card.personality or ""
+        max_level = getattr(self, "max_corruption_level", 12) or 12
 
-        user_sex = self.settings.user_sex or "not_set"
-        user_cock_size = self.settings.user_cock_size or "not_set"
-        user_testicle_size = self.settings.user_testicle_size or "not_set"
-        user_breast_size = self.settings.user_breast_size or "not_set"
-        user_nicknames = self.settings.user_nicknames or ""
-        nicknames = [n.strip() for n in user_nicknames.split(",") if n.strip()]
-
-        nickname_line = ""
-        if nicknames and random.random() < 0.33:
-            nickname_line = f"Nicknames: {', '.join(nicknames)}\n"
-
-        # Tier assignment — same logic as forced TTS
-        tier_num, tier_desc, special_context = self._get_tier(level)
-        sex_key = user_sex if user_sex != "not_set" else "boy"
-        tier_prompt = self.TIER_PROMPTS.get((sex_key, tier_num), self.TIER_PROMPTS[("boy", 3)])
-
-        # Special level context
-        special_instruction = ""
-        if special_context == "denial":
-            special_instruction = "\nThis is a DENIAL level — tell them they can't cum yet!"
-        elif special_context == "hypno":
-            special_instruction = "\nThis is a HYPNO level — tell them they're getting hypnotized and drooling!"
-
-        max_level = getattr(self, 'max_corruption_level', 12) or 12
-
-        prompt = (
-            f"You are {char_name}, controlling a masturbation session.\n"
-            f"{char_persona}\n\n"
-            f"User: sex={user_sex}, cock={user_cock_size}, testicles={user_testicle_size}, breasts={user_breast_size}.\n\n"
-            f"{self._active_mood_themes()}"
-            f"{self._mood_content_instruction()}"
+        task_text = (
+            f"## Task\n"
             f"Corruption level just advanced to {level}/{max_level}.\n"
-            f"Intensity: {tier_desc}{special_instruction}\n\n"
-            f"{self._recently_said_block()}"
-            f"{tier_prompt}\n\n"
+            f"Write ONE short, lewd teasing line (max 15 words) acknowledging the advance "
+            f"and pushing the user harder.\n"
             f"Speak TO the user about THEIR body, not yours.\n"
-            f"Return ONLY a JSON object with a 'text' field containing a short, lewd teasing line (max 15 words).\n"
-            f'Example: {{"text": "Level {level}~ feel the heat~"}}'
+            f"Let your personality shape HOW you tease — be yourself.\n"
+            f"Return ONLY a JSON object with a 'text' field."
         )
+        prompt = self.build_session_prompt(task_text)
 
         messages = [
             {"role": "system", "content": prompt},
