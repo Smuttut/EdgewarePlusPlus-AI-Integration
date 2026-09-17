@@ -20,6 +20,7 @@ import base64
 import json
 import logging
 import random
+import re
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -626,9 +627,10 @@ class AIController:
         if self.settings.ai_dynamic_corruption:
             self._sync_dynamic_to_pack()
 
-        # Generate level config for the starting level (async) — dynamic mode only
+        # Generate level config + caption for the starting level (async) — dynamic mode only
         if not self.pack_mode:
             Thread(target=self._generate_level_config, args=(current,), daemon=True).start()
+            Thread(target=self._generate_level_caption, args=(current,), daemon=True).start()
 
         # ─── Sync methods for dynamic vs pack corruption ───
 
@@ -717,18 +719,6 @@ class AIController:
                     mood_summary += f" — theme: {theme}"
                 mood_summary += "\n"
 
-        # Character card info
-        card = self.character_card
-        char_name = card.name or "AI"
-        char_persona = card.personality or ""
-
-        # User descriptors
-        user_sex = self.settings.user_sex or "not_set"
-        user_cock_size = self.settings.user_cock_size or "not_set"
-        user_testicle_size = self.settings.user_testicle_size or "not_set"
-        user_breast_size = self.settings.user_breast_size or "not_set"
-        user_nicknames = self.settings.user_nicknames or ""
-
         # User behavior summary
         close_rate = round(self.behavior.close_rate, 2)
         is_spam = self.behavior.is_spam_closing
@@ -738,7 +728,6 @@ class AIController:
         # Floor reference (minimums)
         floor = self.corruption_floors.get(level, {})
         special_type = floor.get("special_type", "normal")
-        mood_count = len(self.pre_analysis_cache) if self.pre_analysis_cache else 1
 
         # Special type context for AI
         special_context = ""
@@ -747,70 +736,43 @@ class AIController:
         elif special_type == "hypno":
             special_context = "\nThis is a HYPNO level — all popups will show hypnotic effects. Make the speak line reference the user getting hypnotized and drooling."
 
-        # Cum override state
-        override_state = self.state.cum_override_state
-        override_msg = ""
-        if override_state == "close":
-            override_msg = f"\nUser state: Close to orgasm — fighting the urge to cum! (Level {level} of {self.max_corruption_level} — that's early if you're not near the end.)"
-        elif override_state == "cumming":
-            override_msg = f"\nUser state: Actively cumming right now! (Level {level} of {self.max_corruption_level}.)"
-
-        # Caption instruction — steer the caption to reference the active mood's
-        # content (theme), not a generic "for this level" line. Uses the level
-        # floor's active mood so the caption matches what the user will see.
-        floor_mood_theme = ""
-        for fm in (floor.get("active_moods") or []):
-            t = self.pre_analysis_cache.get(fm, {}).get("theme", "").strip()
-            if t:
-                floor_mood_theme = t
-                break
-        if getattr(self.settings, "ai_vision_mood_themes", 1) and floor_mood_theme:
-            caption_instruction = (
-                f'  "caption": "A short caption ABOUT THE USER — written as a DIRECT COMMAND to them (imperative, second person): '
-                f'tell them what to do with their own body right now, and put the active mood theme ({floor_mood_theme}) '
-                f'at the END as the thing they do it to (their content/fantasy, NEVER the image — no fabric/curves/outfit talk). '
-                f'Explicit + degrading; start on the action, END ON THE TARGET, never trail off mid-phrase. '
-                f'Fresh angle each time (what they are doing, a degrading pet name, how long they have been at it, what is coming); '
-                f"never the same sentence skeleton twice. Match the user's sex and anatomy given above. MAX 12 words — it renders on top of popups.~"
-                "\n"
-            )
-        else:
-            caption_instruction = '  "caption": "A short caption for this level — a DIRECT COMMAND to the user (imperative, second person): what to do with their own body right now; explicit + degrading; end on the target, never trail off~ (max 12 words — it renders on top of popups)"\n'
-
-        prompt = (
-            f"You are {char_name}, controlling a masturbation session.\n"
-            f"{char_persona}\n\n"
-            f"The user just reached corruption level {level}/{self.max_corruption_level}.\n\n"
-            f"User: sex={user_sex}, cock={user_cock_size}, testicles={user_testicle_size}, breasts={user_breast_size}.\n"
-            f"Nicknames: {user_nicknames}{override_msg}\n\n"
+        # The config-specific task: trigger framing + behavior + mood summary +
+        # floors + the JSON contract. Identity, anatomy, nicknames, override,
+        # denial/hypno context, and dedup all come from the centralized session
+        # prompt now. The caption is generated by its own standalone builder
+        # (_generate_level_caption), so it is no longer a key here.
+        task_text = (
+            f"## Task\n"
+            f"The user just reached corruption level {level}/{self.max_corruption_level}. Generate that level's settings.\n\n"
             f"User behavior: close_rate={close_rate}, spam_closing={is_spam}, leaving_popups={is_leaving}, idle={idle_secs}s\n\n"
-            f"{self._recently_said_block()}"
             f"Mood intensity rankings (lowest to highest):\n{mood_summary}\n"
             f"Floor minimums for level {level}: popupMod≥{floor.get('popupMod', 0)}, "
             f"vidMod≥{floor.get('vidMod', 0)}, audioMod≥{floor.get('audioMod', 0)}, "
             f"delay≤{floor.get('delay_ms', 8000)}ms\n"
             f"Active moods for this level: {floor.get('active_moods', [])}{special_context}\n\n"
-            f"Return ONLY a JSON object with these keys:\n"
-            f'  "popupMod": 0-100 (image popup chance)\n'
-            f'  "vidMod": 0-100 (video popup chance)\n'
-            f'  "audioMod": 0-100 (audio play chance)\n'
-            f'  "promptMod": 0-3 (prompt chance)\n'
-            f'  "denialChance": 0-100\n'
-            f'  "hypnoChance": 0-100\n'
-            f'  "notificationChance": 0-100\n'
-            f'  "movingChance": 0-10\n'
-            f'  "videoVolume": 0-100\n'
-            f'  "audioVolume": 0-100\n'
-            f'  "delay_ms": 750-8000 (turn delay in ms)\n'
-            f'  "buttonless": true/false\n'
-            f'  "timeoutPopups": true/false\n'
-            f'  "panicDisabled": true/false\n'
-            f'  "theme": "Original" or "Goth"\n'
-            f'  "active_moods": ["mood1", "mood2"] (which moods to activate)\n'
-            f"{caption_instruction}"
-            f'  "speak": "A short teasing line about this level~"\n'
-            f"Make settings meet or exceed the floor minimums."
+            "Return ONLY a JSON object with these keys:\n"
+            '  "popupMod": 0-100 (image popup chance)\n'
+            '  "vidMod": 0-100 (video popup chance)\n'
+            '  "audioMod": 0-100 (audio play chance)\n'
+            '  "promptMod": 0-3 (prompt chance)\n'
+            '  "denialChance": 0-100\n'
+            '  "hypnoChance": 0-100\n'
+            '  "notificationChance": 0-100\n'
+            '  "movingChance": 0-10\n'
+            '  "videoVolume": 0-100\n'
+            '  "audioVolume": 0-100\n'
+            '  "delay_ms": 750-8000 (turn delay in ms)\n'
+            '  "buttonless": true/false\n'
+            '  "timeoutPopups": true/false\n'
+            '  "panicDisabled": true/false\n'
+            '  "theme": "Original" or "Goth"\n'
+            '  "active_moods": ["mood1", "mood2"] (which moods to activate)\n'
+            '  "speak": "A short teasing line about this level~"\n'
+            "Make settings meet or exceed the floor minimums."
         )
+        # level is explicit: this runs on the level thread before the state
+        # level is the source of truth for this call, so pin it for Session State.
+        prompt = self.build_session_prompt(task_text, level=level)
 
         messages = [
             {"role": "system", "content": prompt},
@@ -854,6 +816,125 @@ class AIController:
             # Fall back to floor defaults
             self._apply_floor(level)
             self._configured_levels.add(level)
+
+    def _apply_level_caption(self, level: int, caption: str) -> None:
+        """Apply an AI level caption to the active moods.
+
+        12-word cap: an overly chatty caption would cover half the popups.
+        Injected into every active mood so it shows in the popups."""
+        caption = " ".join(str(caption).split()[:12])
+        if caption:
+            self._recent_captions.append(caption)  # rolling anti-repetition memory
+        if caption and self.settings.ai_captions_enabled:
+            # Remove previous AI caption from active moods (if any)
+            for mood in self.pack.index.moods:
+                if mood.name in self.pack.active_moods and self.pack._ai_caption and self.pack._ai_caption in mood.captions:
+                    mood.captions.remove(self.pack._ai_caption)
+            # Inject into all active moods
+            self.pack._ai_caption = caption
+            for mood in self.pack.index.moods:
+                if mood.name in self.pack.active_moods:
+                    mood.captions.append(caption)
+            logging.info(f"Level {level} caption: {caption[:50]}")
+
+    def _generate_level_caption(self, level: int) -> None:
+        """Dedicated single-task AI call for the level caption.
+
+        Same proven pattern as the config call (small, one job, routed
+        through the centralized session prompt) instead of a passenger
+        string field in the config JSON — the caption is now its own
+        builder with its own AI call, run in parallel with the config.
+
+        Identity, anatomy, scene, and dedup all come from the centralized
+        session prompt; only the caption task is builder-specific.
+        level is explicit: this runs on the level thread, so pin the level
+        for Session State rather than trusting live state.
+
+        On failure: no AI caption is set — the mood keeps its pack caption."""
+        if self.pack_mode:
+            return  # pack's own captions are the source of truth
+        if not self.settings.ai_captions_enabled:
+            return
+
+        # Wait for main AI turn lock to release (up to 5 seconds)
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            if not self._ai_turn_lock.locked():
+                break
+            time.sleep(0.1)
+
+        api_url = self.settings.ai_api_url
+        api_key = self.settings.ai_api_key
+        model = self.settings.ai_model
+
+        # Stale guard: if we've already moved past this level by the time the
+        # call starts, the newer level's own call supersedes us.
+        if level != self.state.corruption_level:
+            logging.info(f"Level {level} caption skipped — already at level {self.state.corruption_level}")
+            return
+
+        # The caption task: a 12-word direct command rendered on top of the
+        # popups. No example lines — shape description only.
+        task_text = (
+            f"## Task\n"
+            f"Level just advanced to {level}/{self.max_corruption_level}.\n"
+            f"Write ONE caption that renders on top of the popups: a direct command to the user "
+            f"(imperative, second person) — what they should do with their own body right now; "
+            f"explicit + degrading. Use only body parts the user actually has. Start on the action, "
+            f"END ON WHAT THE POPUPS SHOW, never trail off mid-phrase. Fresh angle every time — "
+            f"never the same sentence structure twice. MAX 12 words.\n"
+            f'Return ONLY a JSON object: {{"caption": "..."}}'
+        )
+        prompt = self.build_session_prompt(task_text, level=level)
+
+        messages = [
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": f"Write the caption for level {level}:"},
+        ]
+
+        try:
+            data = json.dumps({
+                "model": model,
+                "messages": messages,
+                "temperature": 0.7,
+                "max_tokens": 100,
+                "response_format": {"type": "json_object"},
+                "chat_template_kwargs": {"enable_thinking": False},
+            }).encode("utf-8")
+
+            req = urllib.request.Request(
+                api_url,
+                data=data,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {api_key}" if api_key else "",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                result = json.loads(resp.read().decode("utf-8"))
+
+            content = result["choices"][0]["message"]["content"].strip()
+            for marker in ["```json", "```JSON", "```"]:
+                content = content.replace(marker, "")
+            content = content.strip()
+            config = json.loads(content)
+
+            caption = str(config.get("caption", "")).strip()
+            if not caption:
+                logging.warning(f"Level {level} caption returned empty — keeping pack caption")
+                return
+
+            # Re-check the stale guard after the API round-trip (level could
+            # have advanced while we were waiting on the model).
+            if level != self.state.corruption_level:
+                logging.info(f"Level {level} caption discarded — already at level {self.state.corruption_level}")
+                return
+
+            self._apply_level_caption(level, caption)
+            logging.info(f"Level {level} caption generated and applied by AI")
+
+        except Exception as e:
+            logging.warning(f"Level caption generation failed for level {level}: {e} — keeping pack caption")
 
     def _apply_level_config(self, level: int, config: dict) -> None:
         """Apply AI-generated config for a level, respecting floor minimums."""
@@ -921,22 +1002,8 @@ class AIController:
         elif floor.get("active_moods"):
             self.pack.active_moods = set(floor["active_moods"])
 
-        # Caption — inject into active moods so it appears in popups.
-        # Hard 12-word cap: an overly chatty caption would cover half the popups.
-        caption = " ".join(str(config.get("caption", "")).split()[:12])
-        if caption:
-            self._recent_captions.append(caption)  # rolling anti-repetition memory
-        if caption and self.settings.ai_captions_enabled:
-            # Remove previous AI caption from active moods (if any)
-            for mood in self.pack.index.moods:
-                if mood.name in self.pack.active_moods and self.pack._ai_caption and self.pack._ai_caption in mood.captions:
-                    mood.captions.remove(self.pack._ai_caption)
-            # Inject into all active moods
-            self.pack._ai_caption = caption
-            for mood in self.pack.index.moods:
-                if mood.name in self.pack.active_moods:
-                    mood.captions.append(caption)
-            logging.info(f"Level {level} caption: {caption[:50]}")
+        # Caption — generated by its own standalone builder
+        # (_generate_level_caption), no longer a key in the config JSON.
 
         # Speak line
         speak = config.get("speak", "")
@@ -1520,9 +1587,10 @@ Match descriptors to what the user set:
             floor = self.corruption_floors[current]
             logging.info(f"━━━ CORRUPTION ADVANCED to Level {current}! (XP: {self.corruption_xp:.1f}/{threshold}) delay={self.settings.ai_turn_delay}ms")
 
-            # Apply floor settings and generate level config async
+            # Apply floor settings and generate level config + caption async
             self._apply_floor(current)
             Thread(target=self._generate_level_config, args=(current,), daemon=True).start()
+            Thread(target=self._generate_level_caption, args=(current,), daemon=True).start()
 
             # Check next threshold
             threshold = get_xp_threshold(current, self.max_corruption_level,
