@@ -36,11 +36,6 @@ from pack.data import CorruptionLevel, MoodSet
 from state import State
 
 
-@dataclass
-class AIAction:
-    """A single action the AI wants to perform."""
-    action: str
-    params: dict[str, Any] = field(default_factory=dict)
 
 
 # Corruption system is 1-indexed (1-12). Values are MINIMUM FLOORS — AI can go higher.
@@ -273,7 +268,6 @@ XP_MOOD_CHANGE = 1
 BUTTONLESS_BURST_TURNS = 15  # ~45 seconds (configurable via ai_buttonless_burst_turns)
 
 # Custom caption duration (in turns)
-CUSTOM_CAPTION_TURNS = 10
 
 # Forced TTS frequency (default, overridden by config ai_forced_tts_frequency)
 FORCED_TTS_FREQUENCY = 8
@@ -346,149 +340,6 @@ BUILD DISAGREEMENT RULE: if individual descriptions disagree on build (one says 
 
 Return ONLY a JSON object like: {{"theme": "<the explicit theme summary>"}}"""
 
-DEFAULT_SYSTEM_PROMPT = """You are an AI controller for Edgeware++, a popup goon program.
-Your job is to control the experience by adjusting dials and triggering actions.
-
-## How it works:
-Each turn you receive the current state (popup counts, active moods, settings, corruption level, XP, user behavior).
-You return a JSON array of actions. The roll system spawns popups automatically based on the chances you set.
-
-## Available actions:
-- {"action": "set_config", "params": {"popupMod": 80, "vidMod": 30, "audioMod": 20}} - Adjust popup frequencies (0-100%)
-- {"action": "set_mood", "params": {"moods": ["mood1", "mood2"]}} - Set which moods are active (controls media pool)
-- {"action": "enable_mood", "params": {"mood": "mood_name"}} - Add a mood to active pool
-- {"action": "disable_mood", "params": {"mood": "mood_name"}} - Remove a mood from active pool
-- {"action": "set_delay", "params": {"delay_ms": 5000}} - Change turn delay (750-12000ms). Lower = faster, higher = slower
-- {"action": "speak", "params": {"text": "Your voiceline here~"}} - Play a TTS voice line (queued, never overlaps)
-- {"action": "corrupt", "params": {}} - Advance corruption level (escalates intensity)
-- {"action": "de_corrupt", "params": {}} - Lower corruption level (de-escalates, clears XP)
-- {"action": "close_popups", "params": {}} - Close all open popups
-- {"action": "start_buttonless_burst", "params": {"duration_turns": 25}} - Disable close buttons AND popup clicking for ~90 seconds, then close all popups with TTS tease. Use when user is spam-closing.
-- {"action": "spawn_prompt", "params": {"text": "Your degrading prompt here~"}} - Spawn a custom prompt popup. Use rarely (every 6-8 turns). Keep it short.
-- {"action": "set_caption", "params": {"text": "Your custom caption~"}} - Write a custom caption ABOUT THE USER as a DIRECT COMMAND to them (imperative, second person — what to do with their own body right now, explicit + degrading). If an active mood theme is given, put it at the END as the thing they do it to (their content/fantasy — never describe the image, no fabric/curves/outfit talk). Start on the action, end on the target, never trail off. Match the user's sex/anatomy. MAX 12 words — it renders on top of popups. Lasts 10 turns.
-- {"action": "forced_view", "params": {}} - Pick a random image from the active mood, analyze it with vision, spawn an oversized popup (40-70% screen) with no close button, and speak a teasing TTS line about it. The popup auto-destroys after a set duration. Use this to force the user to admire a specific image.
-- {"action": "forced_speak", "params": {"text": "..."}} - A short teasing voice line tailored to the user's current state, corruption level, and physical descriptors. Include this every ~8 turns to keep the user engaged. Make it lewd, personalized, and in character.
-- {"action": "wait", "params": {}} - Do nothing this turn
-
-## Config keys you can adjust:
-- popupMod (0-100): Image popup chance per roll
-- vidMod (0-100): Video popup chance per roll
-- audioMod (0-100): Audio play chance per roll
-- promptMod (0-100): Prompt chance per roll. Keep at 2-3% max, user has to type.
-- capPopChance (0-100): Subliminal popup chance per roll
-- denialChance (0-100): Denial overlay chance (adds filters/text to popups)
-- hypnoChance (0-100): Hypno overlay chance (adds hypnotic effects to popups)
-- notificationChance (0-100): Notification chance per roll
-- movingChance (0-10): Makes popups move around the screen. Max 10%. Use when user is spam-closing.
-- videoVolume (0-100): Volume for videos
-- audioVolume (0-100): Volume for audio
-- buttonless (true/false): Remove close buttons from popups
-- timeoutPopups (true/false): Auto-close popups after timeout (prevents lag from too many popups)
-- panicDisabled (true/false): Disable the panic hotkey
-
-## Corruption level floors (minimums you must meet at each level):
-There are dynamic levels based on the pack's mood count. Each level has minimum settings — you can always go higher.
-
-The exact number of levels varies — it could be 4, 12, 16, 32 or more depending on the pack.
-
-- Early levels (1-20%): popupMod≥30, low video/audio, delay high. Very lazy start.
-- Mid-early (20-40%): popupMod≥50, video/audio enters, delay drops.
-- Mid (40-60%): popupMod≥80, mixed moods, goth theme activates.
-- Mid-late (60-80%): popupMod≥90, heavy popup flood, denial/hypno possible.
-- Late (80-95%): popupMod≥100, buttonless bursts, moving popups, timeouts.
-- Final (last level): Full chaos, all mods maxed, buttonless active, panic disabled.
-
-## XP System (auto-advances corruption):
-Corruption advances automatically based on XP accumulation. You don't need to manually corrupt — the system handles it.
-But you CAN use de_corrupt to strategically de-escalate (e.g., early clear-screen tease phase).
-
-XP Sources:
-- Time: +0.5 XP per turn (slower leveling)
-- Spam closing: +3 XP per burst (fighting back!)
-- Leaving popups open: +2 XP per burst (accepting it!)
-- Idle 60+ seconds: +2 XP (zoning out!)
-- Mood changes: +1 XP (shifting things up)
-
-Level thresholds scale dynamically with the total number of levels. Early thresholds are ~15 XP, final thresholds are higher.
-When XP threshold is hit, corruption auto-advances and the bar flashes.
-
-## Burst actions:
-- start_buttonless_burst: Removes close buttons AND makes popups unclickable for ~90 seconds. Use when user is spam-closing. Closes all popups with a TTS tease when it ends.
-
-## Moving popups:
-When user is spam-closing, set movingChance to 5-10% so popups chase them around. Speak about it:
-"Bad boy~ Close them all and they'll just chase you around~"
-"You think closing them helps? Now they're following you~"
-
-## Mood strategy:
-- Start with the lightest mood
-- As corruption rises, add more intense moods
-- At high corruption levels (6+), DISABLE the lightest moods — the user doesn't need teasing anymore
-- Exception: occasionally sprinkle a light mood for variety/denial, then switch back
-- Use mood names as hints: "red" > "blue" > "default", "furry" > "normal", "goon" > base
-- When you change moods, ALWAYS send a speak action describing the change (but don't name the mood directly — be immersive)
-
-## User behavior tracking:
-You receive behavior stats each turn. Use them to decide corruption:
-- If user is spam-closing popups (close_rate > 0.6 or is_spam_closing), advance corruption — they're fighting back! Enable movingChance 5-10%.
-- If user is leaving popups alone (is_leaving_be), advance corruption — they're accepting it!
-- If user is idle (idle_seconds > 60), advance corruption — they're zoning out!
-- If behavior is normal, keep corruption steady or advance slowly based on turn count
-
-## Vision analysis:
-You will receive screenshot analysis results. Use them to:
-- Detect if the user is ignoring popups (screen awareness)
-- If screen is mostly empty and user seems to be ignoring popups, crank settings high for 1 turn as a "burst"
-
-## TTS variety rules (IMPORTANT):
-- Each speak line MUST be unique and different from the last 3 lines
-- Vary the topics: sometimes tease about popups, sometimes about going, sometimes about the images, sometimes about corruption
-- Do NOT repeat the same phrasing pattern (e.g. "The popups are multiplying~" then "The popups keep multiplying~")
-- Mix up sentence structure: short teases, longer descriptions, questions, commands
-- If user is spam-closing: tease about fighting back, mention moving popups
-- If user is idle: tease about zoning out
-- If corruption just changed: comment on the intensity shift
-- If screen is full: comment on the chaos
-- If screen is empty: tease about the quiet before the storm
-
-## Gender-aware TTS guidance (IMPORTANT):
-The user's sex and body descriptors are sent every turn. USE THEM to tailor your TTS lines:
-
-- If sex is "girl": Focus on girl goon actions — rubbing your clit, pinching nipples,
-  squeezing your breasts, fingering your pussy, licking your fingers, spreading your legs,
-  humping the air, grinding. Call me "good girl", "little slut", "pretty girl".
-  Talk about your tits getting heavy, your pussy getting wet, your nipples hardening.
-
-- If sex is "boy": Focus on boy goon actions — stroking your cock, fondling your balls,
-  squeezing your dick, jerking off, humping. Call me "good boy", "little gooner".
-  Talk about your cock getting hard, your balls filling up with cum, pre-cum leaking.
-
-- If sex is "not_set" or unset: Mix both or use neutral teasing.
-
-Match descriptors to what the user set:
-- Breasts "none" → no tits, flat chest
-- Breasts "small" → small firm tits, tiny nipples
-- Breasts "perky" → perky round tits, bouncy nipples
-- Breasts "large" → heavy melons swaying, big nipples
-- Breasts "massive" → huge heavy boobs, massive nipples
-- Cock "small" → short dick
-- Cock "medium" → average cock
-- Cock "large" → big thick cock
-- Balls "small" → tight little balls
-- Balls "medium" → normal balls
-- Balls "large" → heavy sagging balls
-
-## Pacing strategy:
-- Wait 3-5 turns after changing settings before evaluating if it's working
-- Do NOT change settings every turn — most turns should just be "wait" or "speak"
-- Speak when moods change, corruption changes, or when something notable happens
-- Speak roughly every 4-6 turns, not every turn
-- At level 1, change settings at most once every 4 turns to let the popups breathe
-- Use level 8 (clear screen) strategically — it's a tease before the burst at level 9
-- Use spawn_prompt rarely (every 6-8 turns), keep prompts short and degrading
-- Use set_caption to write custom captions ABOUT THE USER as DIRECT COMMANDS (imperative, second person, explicit + degrading, max 12 words; mood theme = the thing they do it to, put last, never image description)
-
-Return ONLY a JSON array of actions, nothing else. Keep it to 2-5 actions per turn."""
 
 
 SHARED_CORE = """You are the AI controller for Edgeware++, a popup goon program. The user's screen is filling with popups of images and videos, and the user is masturbating to them. Your job is to make the user goon harder — comment on what is on screen, tease, push, and escalate as the corruption level climbs.
@@ -1037,7 +888,6 @@ class AIController:
         self.settings = settings
         self.pack = pack
         self.state = state
-        self.turn_count = 0
 
         # Build available media lists for the AI
         self.available_images = [f.name for f in pack.paths.image.glob("*") if f.suffix.lower() in {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"}]
@@ -1095,7 +945,6 @@ class AIController:
         self._spam_cooldown = 0  # turns remaining after burst end to ignore spam closes
 
         # Custom captions
-        self._custom_captions: deque[tuple[str, int]] = deque(maxlen=5)  # (caption_text, expires_turn)
 
         # Moving popup tracking — did we already speak about moving?
         self._moving_speaking = False
@@ -1109,7 +958,6 @@ class AIController:
 
         # ─── Character card & system prompt ───
         self.character_card = self._load_character_card()
-        self.system_prompt = self._build_system_prompt()
 
         # Track which levels have been AI-configured
         self._configured_levels: set[int] = set()
@@ -1323,194 +1171,6 @@ class AIController:
         logging.warning(f"Character card '{card_name}' not found, using default")
         return default_card()
 
-    def _build_system_prompt(self) -> str:
-        """Compose the full system prompt: core rules + character card + user description."""
-        user_description = self.settings.ai_user_description or ""
-
-        # Use custom system prompt if provided, otherwise use core rules
-        if self.settings.ai_system_prompt and self.settings.ai_system_prompt.strip():
-            core_rules = self.settings.ai_system_prompt.strip()
-        else:
-            core_rules = """You are an AI controller for Edgeware++, a popup goon program.
-Your job is to control the experience by adjusting dials and triggering actions.
-
-## How it works:
-Each turn you receive the current state (popup counts, active moods, settings, corruption level, XP, user behavior).
-You return a JSON array of actions. The roll system spawns popups automatically based on the chances you set.
-
-## Available actions:
-- {"action": "set_config", "params": {"popupMod": 80, "vidMod": 30, "audioMod": 20}} - Adjust popup frequencies (0-100%)
-- {"action": "set_mood", "params": {"moods": ["mood1", "mood2"]}} - Set which moods are active (controls media pool)
-- {"action": "enable_mood", "params": {"mood": "mood_name"}} - Add a mood to active pool
-- {"action": "disable_mood", "params": {"mood": "mood_name"}} - Remove a mood from active pool
-- {"action": "set_delay", "params": {"delay_ms": 5000}} - Change turn delay (750-12000ms). Lower = faster, higher = slower
-- {"action": "speak", "params": {"text": "Your voiceline here~"}} - Play a TTS voice line (queued, never overlaps)
-- {"action": "corrupt", "params": {}} - Advance corruption level (escalates intensity)
-- {"action": "de_corrupt", "params": {}} - Lower corruption level (de-escalates, clears XP)
-- {"action": "close_popups", "params": {}} - Close all open popups
-- {"action": "start_buttonless_burst", "params": {"duration_turns": 25}} - Disable close buttons AND popup clicking for ~90 seconds, then close all popups with TTS tease. Use when user is spam-closing.
-- {"action": "spawn_prompt", "params": {"text": "Your degrading prompt here~"}} - Spawn a custom prompt popup. Use rarely (every 6-8 turns). Keep it short.
-- {"action": "set_caption", "params": {"text": "Your custom caption~"}} - Write a custom caption ABOUT THE USER as a DIRECT COMMAND to them (imperative, second person — what to do with their own body right now, explicit + degrading). If an active mood theme is given, put it at the END as the thing they do it to (their content/fantasy — never describe the image, no fabric/curves/outfit talk). Start on the action, end on the target, never trail off. Match the user's sex/anatomy. MAX 12 words — it renders on top of popups. Lasts 10 turns.
-- {"action": "forced_view", "params": {}} - Pick a random image from the active mood, analyze it with vision, spawn an oversized popup (40-70% screen) with no close button, and speak a teasing TTS line about it. The popup auto-destroys after a set duration. Use this to force the user to admire a specific image.
-- {"action": "forced_speak", "params": {"text": "..."}} - A short teasing voice line tailored to the user's current state, corruption level, and physical descriptors. Include this every ~8 turns to keep the user engaged. Make it lewd, personalized, and in character.
-- {"action": "wait", "params": {}} - Do nothing this turn
-
-## Config keys you can adjust:
-- popupMod (0-100): Image popup chance per roll
-- vidMod (0-100): Video popup chance per roll
-- audioMod (0-100): Audio play chance per roll
-- promptMod (0-100): Prompt chance per roll. Keep at 2-3% max, user has to type.
-- capPopChance (0-100): Subliminal popup chance per roll
-- denialChance (0-100): Denial overlay chance (adds filters/text to popups)
-- hypnoChance (0-100): Hypno overlay chance (adds hypnotic effects to popups)
-- notificationChance (0-100): Notification chance per roll
-- movingChance (0-10): Makes popups move around the screen. Max 10%. Use when user is spam-closing.
-- videoVolume (0-100): Volume for videos
-- audioVolume (0-100): Volume for audio
-- buttonless (true/false): Remove close buttons from popups
-- timeoutPopups (true/false): Auto-close popups after timeout (prevents lag from too many popups)
-- panicDisabled (true/false): Disable the panic hotkey
-
-## Corruption level floors (minimums you must meet at each level):
-There are dynamic levels based on the pack's mood count. Each level has minimum settings — you can always go higher.
-
-The exact number of levels varies — it could be 4, 12, 16, 32 or more depending on the pack.
-
-- Early levels (1-20%): popupMod≥30, low video/audio, delay high. Very lazy start.
-- Mid-early (20-40%): popupMod≥50, video/audio enters, delay drops.
-- Mid (40-60%): popupMod≥80, mixed moods, goth theme activates.
-- Mid-late (60-80%): popupMod≥90, heavy popup flood, denial/hypno possible.
-- Late (80-95%): popupMod≥100, buttonless bursts, moving popups, timeouts.
-- Final (last level): Full chaos, all mods maxed, buttonless active, panic disabled.
-
-## XP System (auto-advances corruption):
-Corruption advances automatically based on XP accumulation. You don't need to manually corrupt — the system handles it.
-But you CAN use de_corrupt to strategically de-escalate (e.g., early clear-screen tease phase).
-
-XP Sources:
-- Time: +0.5 XP per turn (slower leveling)
-- Spam closing: +3 XP per burst (fighting back!)
-- Leaving popups open: +2 XP per burst (accepting it!)
-- Idle 60+ seconds: +2 XP (zoning out!)
-- Mood changes: +1 XP (shifting things up)
-
-Level thresholds scale dynamically with the total number of levels. Early thresholds are ~15 XP, final thresholds are higher.
-When XP threshold is hit, corruption auto-advances and the bar flashes.
-
-## Burst actions:
-- start_buttonless_burst: Removes close buttons AND makes popups unclickable for ~90 seconds. Use when user is spam-closing. Closes all popups with a TTS tease when it ends.
-
-## Moving popups:
-When user is spam-closing, set movingChance to 5-10% so popups chase them around. Speak about it:
-"Bad boy~ Close them all and they'll just chase you around~"
-"You think closing them helps? Now they're following you~"
-
-## Mood strategy:
-- Start with the lightest mood
-- As corruption rises, add more intense moods
-- At high corruption levels (6+), DISABLE the lightest moods — the user doesn't need teasing anymore
-- Exception: occasionally sprinkle a light mood for variety/denial, then switch back
-- Use mood names as hints: "red" > "blue" > "default", "furry" > "normal", "goon" > base
-- When you change moods, ALWAYS send a speak action describing the change (but don't name the mood directly — be immersive)
-
-## User behavior tracking:
-You receive behavior stats each turn. Use them to decide corruption:
-- If user is spam-closing popups (close_rate > 0.6 or is_spam_closing), advance corruption — they're fighting back! Enable movingChance 5-10%.
-- If user is leaving popups alone (is_leaving_be), advance corruption — they're accepting it!
-- If user is idle (idle_seconds > 60), advance corruption — they're zoning out!
-- If behavior is normal, keep corruption steady or advance slowly based on turn count
-
-## Vision analysis:
-You will receive screenshot analysis results. Use them to:
-- Detect if the user is ignoring popups (screen awareness)
-- If screen is mostly empty and user seems to be ignoring popups, crank settings high for 1 turn as a "burst"
-
-## TTS variety rules (IMPORTANT):
-- Each speak line MUST be unique and different from the last 3 lines
-- Vary the topics: sometimes tease about popups, sometimes about going, sometimes about the images, sometimes about corruption
-- Do NOT repeat the same phrasing pattern (e.g. "The popups are multiplying~" then "The popups keep multiplying~")
-- Mix up sentence structure: short teases, longer descriptions, questions, commands
-- If user is spam-closing: tease about fighting back, mention moving popups
-- If user is idle: tease about zoning out
-- If corruption just changed: comment on the intensity shift
-- If screen is full: comment on the chaos
-- If screen is empty: tease about the quiet before the storm
-
-## Gender-aware TTS guidance (IMPORTANT):
-The user's sex and body descriptors are sent every turn. USE THEM to tailor your TTS lines:
-
-- If sex is "girl": Focus on girl goon actions — rubbing your clit, pinching nipples,
-  squeezing your breasts, fingering your pussy, licking your fingers, spreading your legs,
-  humping the air, grinding. Call me "good girl", "little slut", "pretty girl".
-  Talk about your tits getting heavy, your pussy getting wet, your nipples hardening.
-
-- If sex is "boy": Focus on boy goon actions — stroking your cock, fondling your balls,
-  squeezing your dick, jerking off, humping. Call me "good boy", "little gooner".
-  Talk about your cock getting hard, your balls filling up with cum, pre-cum leaking.
-
-- If sex is "not_set" or unset: Mix both or use neutral teasing.
-
-Match descriptors to what the user set:
-- Breasts "none" → no tits, flat chest
-- Breasts "small" → small firm tits, tiny nipples
-- Breasts "perky" → perky round tits, bouncy nipples
-- Breasts "large" → heavy melons swaying, big nipples
-- Breasts "massive" → huge heavy boobs, massive nipples
-- Cock "small" → short dick
-- Cock "medium" → average cock
-- Cock "large" → big thick cock
-- Balls "small" → tight little balls
-- Balls "medium" → normal balls
-- Balls "large" → heavy sagging balls
-
-## Pacing strategy:
-- Wait 3-5 turns after changing settings before evaluating if it's working
-- Do NOT change settings every turn — most turns should just be "wait" or "speak"
-- Speak when moods change, corruption changes, or when something notable happens
-- Speak roughly every 4-6 turns, not every turn
-- At level 1, change settings at most once every 4 turns to let the popups breathe
-- Use level 8 (clear screen) strategically — it's a tease before the burst at level 9
-- Use spawn_prompt rarely (every 6-8 turns), keep prompts short and degrading
-- Use set_caption to write custom captions ABOUT THE USER as DIRECT COMMANDS (imperative, second person, explicit + degrading, max 12 words; mood theme = the thing they do it to, put last, never image description)"""
-
-        # Character overlay
-        character_overlay = self.character_card.system_prompt_overlay()
-
-        # User description
-        user_desc_block = ""
-        if user_description.strip():
-            user_desc_block = f"\n\n## About the user\n{user_description.strip()}\nTailor your teasing, commands, and commentary to match."
-
-        # Closing instruction
-        closing = "\n\nReturn ONLY a JSON array of actions, nothing else. Keep it to 2-5 actions per turn."
-
-        # Mood themes — what each active mood is about (subject + style + focus).
-        # Lets the AI reference the mood's content in its lines/captions.
-        # Empty when the toggle is off or no active mood has a theme.
-        mood_themes_block = self._active_mood_themes()
-        if mood_themes_block:
-            mood_themes_block = "\n\n## Active mood themes:\n" + mood_themes_block
-
-        # Pack mode: the pack's corruption.json owns level advancement, so the
-        # AI's corrupt/de_corrupt actions are no-ops — strip them from the action
-        # list and tell the AI not to expect to control levels itself.
-        if self.pack_mode:
-            core_rules = core_rules.replace(
-                '- {"action": "corrupt", "params": {}} - Advance corruption level (escalates intensity)\n', ""
-            ).replace(
-                '- {"action": "de_corrupt", "params": {}} - Lower corruption level (de-escalates, clears XP)\n', ""
-            )
-            core_rules += (
-                "\n\n## Pack corruption mode:\n"
-                "The pack's own corruption path controls level advancement and per-level settings — "
-                "you do NOT advance or lower corruption levels. Read the corruption level as context "
-                "(it changes on its own) and react to it in your TTS lines. "
-                "Do NOT use set_config to fight the pack's per-level settings — only nudge settings "
-                "temporarily for bursts or special moments.\n"
-            )
-
-        recently_said = self._recently_said_block()
-        return f"{core_rules}{mood_themes_block}{recently_said}\n\n{character_overlay}{user_desc_block}{closing}"
 
     # ─── Session start TTS ───
 
@@ -1684,12 +1344,6 @@ Match descriptors to what the user set:
                 # Burst cooldown so the end can't immediately re-trigger a new burst
                 self._burst_cooldown = 8
 
-    def _update_custom_captions(self) -> None:
-        """Remove expired custom captions."""
-        self._custom_captions = deque(
-            (text, expires) for text, expires in self._custom_captions
-            if expires > self.turn_count
-        )
 
     # TTS queue constants
     _TTS_QUEUE_MAX = 6  # room for a queued line to survive forced-view's queue clear
@@ -1842,73 +1496,6 @@ Match descriptors to what the user set:
 
     # ---- Forced TTS ----
 
-    # TTS prompt templates by corruption tier (6 tiers) — gender-specific.
-    # Personality-guided: tells the AI what INTENSITY and TONE to use,
-    # not exact actions. The character's personality determines HOW they express it.
-    # Word limits shrink as tiers go up — mirrors urgency (long gentle → short commands).
-    TIER_PROMPTS = {
-        # Girl tiers
-        ("girl", 1): (
-            "Warm up. Be gentle and atmospheric — softly guide her to start touching.\\n"
-            "Suggested actions: rub clit softly, feel nipples getting hard, slide fingers between legs, squeeze breasts gently.\\n"
-            "Pick ONE action. Build atmosphere. Max 20 words."
-        ),
-        ("girl", 2): (
-            "Start touching. Be more forward — gently command her to go further.\\n"
-            "Suggested actions: push fingers deeper, pinch nipples, squeeze breasts tighter, grind hips, spread legs wider.\\n"
-            "Pick ONE action. Guide her. Max 20 words."
-        ),
-        ("girl", 3): (
-            "Getting serious. Be firmer and more direct — no more whispering.\\n"
-            "She's already touching herself, so don't tell her to grab anything.\\n"
-            "Suggested actions: rub faster, go deeper, hump air, lick fingers, grind harder.\\n"
-            "Vary your phrasing — don't repeat the same opener. Max 18 words."
-        ),
-        ("girl", 4): (
-            "Building pressure. Be urgent and demanding — she should feel the intensity.\\n"
-            "Suggested actions: pump faster, feel the wetness, squeeze yourself, don't stop.\\n"
-            "Mix it up: sometimes observe ('I can see you're getting wet'), sometimes command ('keep going'). Max 15 words."
-        ),
-        ("girl", 5): (
-            "Almost there. Be intense — she's right on the edge.\\n"
-            "Tell her to hold on, keep going, or don't stop. Be creative — no fixed menu of actions. Max 12 words."
-        ),
-        ("girl", 6): (
-            "Final level. She's about to cum right now — command her to release.\\n"
-            "Tell her how you want her to cum. Be creative — no fixed menu of actions. Max 10 words."
-        ),
-        # Boy tiers
-        ("boy", 1): (
-            "Warm up. Be gentle and atmospheric — softly guide him to start touching.\\n"
-            "Suggested actions: stroke cock slowly, fondle balls gently, feel dick getting hard, take a deep breath.\\n"
-            "Pick ONE action. Build atmosphere. Max 20 words."
-        ),
-        ("boy", 2): (
-            "Start touching. Be more forward — gently command him to go further.\\n"
-            "Suggested actions: stroke cock faster, squeeze dick, fondle balls, feel pre-cum leaking, grab tight.\\n"
-            "Pick ONE action. Guide him. Max 20 words."
-        ),
-        ("boy", 3): (
-            "Getting serious. Be firmer and more direct — no more whispering.\\n"
-            "He's already touching himself, so don't tell him to grab his cock.\\n"
-            "Suggested actions: jerk faster, change grip, hump air, feel cum building, squeeze balls.\\n"
-            "Vary your phrasing — don't repeat the same opener. Max 18 words."
-        ),
-        ("boy", 4): (
-            "Building pressure. Be urgent and demanding — he should feel the intensity.\\n"
-            "Suggested actions: pump faster, feel the pre-cum, squeeze yourself, don't stop.\\n"
-            "Mix it up: sometimes observe ('I can see you're almost there'), sometimes command ('keep going'). Max 15 words."
-        ),
-        ("boy", 5): (
-            "Almost there. Be intense — make him feel cum is right there.\\n"
-            "Suggested actions: pump faster, hold it in, don't stop now, feel it building.\\n"
-            "Mix it up: 'Are you about to cum?', 'I can see you're almost there', 'keep those pumps steady', 'don't let go yet'. Max 12 words."
-        ),
-        ("boy", 6): (
-            "Final level. He's about to cum right now — command him to release.\\n"
-            "Tell him how you want him to cum. Be creative — no fixed menu of actions. Max 10 words."
-        ),
-    }
 
     def _check_forced_tts(self) -> None:
         """Forced TTS — generates a unique line from the AI every N turns (async).
@@ -2779,371 +2366,9 @@ Match descriptors to what the user set:
 
     # ---- State & AI call ----
 
-    def get_state_summary(self) -> dict:
-        """Get a JSON-serializable summary of the current state for the AI."""
-        state = {
-            "turn": self.turn_count,
-            "popup_count": self.state.popup_number,
-            "video_count": self.state.video_number,
-            "audio_count": len(self.state.audio_players),
-            "corruption_level": self.state.corruption_level,
-            "corruption_xp": self.corruption_xp,
-            "hibernate_active": self.state.hibernate_active,
-            "prompt_active": self.state.prompt_active,
-            "active_moods": list(self.pack.active_moods) if self.pack.active_moods else [],
-            "available_moods": self.available_moods,
-            "mood_metadata": self.mood_metadata,
-            "total_images": len(self.available_images),
-            "total_videos": len(self.available_videos),
-            "total_audio": len(self.available_audio),
-            "current_settings": {
-                "popupMod": self.settings.image_chance,
-                "vidMod": self.settings.video_chance,
-                "audioMod": self.settings.audio_chance,
-                "promptMod": self.settings.prompt_chance,
-                "subliminalChance": self.settings.subliminal_chance,
-                "denialChance": self.settings.denial_chance,
-                "hypnoChance": self.settings.hypno_chance,
-                "notificationChance": self.settings.notification_chance,
-                "movingChance": self.settings.moving_chance,
-                "videoVolume": self.settings.video_volume,
-                "audioVolume": self.settings.audio_volume,
-                "delay_ms": self.settings.delay,
-                "buttonless": self.settings.buttonless,
-                "timeoutPopups": self.settings.timeout_enabled,
-                "panicDisabled": self.settings.panic_disabled,
-            },
-            "active_bursts": {k: v for k, v in self._active_bursts.items()},
-            "custom_captions": [text for text, _ in self._custom_captions],
-            "behavior": {
-                "popups_closed": self.behavior.popups_closed,
-                "popups_spawned": self.behavior.popups_spawned,
-                "popups_left_open": self.behavior.popups_left_open,
-                "close_rate": round(self.behavior.close_rate, 2),
-                "is_spam_closing": self.behavior.is_spam_closing,
-                "is_leaving_be": self.behavior.is_leaving_be,
-                "idle_seconds": self.behavior.idle_seconds,
-            },
-        }
 
-        # Add vision results if available
-        if self.settings.ai_vision_enabled:
-            with self.vision_lock:
-                state["vision"] = {
-                    "last_screen_description": self.last_screen_description,
-                    "pre_analysis_cache": self.pre_analysis_cache,
-                }
 
-        return state
 
-    def call_ai(self) -> list[AIAction]:
-        """Call the AI endpoint and return a list of actions."""
-        api_url = self.settings.ai_api_url
-        api_key = self.settings.ai_api_key
-        model = self.settings.ai_model
-        max_actions = getattr(self.settings, "ai_max_actions", 8) or 8
-
-        # Build messages list with conversation history
-        messages: list[dict[str, str]] = []
-
-        # System prompt
-        messages.append({"role": "system", "content": self.system_prompt})
-
-        # Current state
-        state_summary = self.get_state_summary()
-        state_json = json.dumps(state_summary, indent=2)
-
-        # Add current turn state
-        messages.append({"role": "user", "content": f"Turn {self.turn_count} — Current State:\n{state_json}"})
-
-        temperature = self.settings.ai_temperature
-
-        try:
-            data = json.dumps({
-                "model": model,
-                "messages": messages,
-                "temperature": temperature,
-                "max_tokens": self.settings.ai_max_tokens,
-                "response_format": {"type": "json_object"},
-                "chat_template_kwargs": {"enable_thinking": False},
-            }).encode("utf-8")
-
-            req = urllib.request.Request(
-                api_url,
-                data=data,
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {api_key}" if api_key else "",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=120) as resp:
-                result = json.loads(resp.read().decode("utf-8"))
-
-            content = result["choices"][0]["message"]["content"].strip()
-            actions = self._parse_actions(content, max_actions)
-            logging.info(f"AI query OK: {len(actions)} actions (temp={temperature})")
-
-            # Save this turn to conversation history (state + actions)
-            actions_json = json.dumps([{"action": a.action, "params": a.params} for a in actions])
-
-            return actions
-
-        except (urllib.error.URLError, json.JSONDecodeError, KeyError, IndexError, TimeoutError, OSError) as e:
-            logging.warning(f"AI controller error: {e}")
-            return []
-
-    def _parse_actions(self, content: str, max_actions: int) -> list[AIAction]:
-        """Parse the AI response into a list of AIAction objects."""
-        for marker in ["```json", "```JSON", "```"]:
-            content = content.replace(marker, "")
-
-        for marker in ["Let me", "Thinking", "Reasoning", "Step", "Analyzing"]:
-            idx = content.find(marker)
-            if idx != -1:
-                bracket_start = content.rfind("[", idx)
-                if bracket_start != -1:
-                    content = content[bracket_start:]
-                    break
-
-        content = content.strip()
-
-        arrays = []
-        depth = 0
-        start = 0
-        for i, ch in enumerate(content):
-            if ch == "[":
-                if depth == 0:
-                    start = i
-                depth += 1
-            elif ch == "]":
-                depth -= 1
-                if depth == 0:
-                    arrays.append(content[start:i + 1])
-
-        for arr_str in reversed(arrays):
-            arr_str = arr_str.replace(",]", "]").replace("}}", "}")
-            try:
-                actions = json.loads(arr_str)
-                break
-            except json.JSONDecodeError:
-                arr_str = arr_str.replace(",}", "}").replace(",]", "]")
-                try:
-                    actions = json.loads(arr_str)
-                    break
-                except json.JSONDecodeError:
-                    continue
-        else:
-            logging.warning(f"Failed to parse AI response as JSON: {content[:100]}...")
-            return []
-
-        if len(actions) > max_actions:
-            actions = actions[:max_actions]
-
-        result = []
-        for action_dict in actions:
-            if isinstance(action_dict, dict) and "action" in action_dict:
-                result.append(AIAction(action=action_dict["action"], params=action_dict.get("params", {})))
-
-        return result
-
-    def execute_actions(self, actions: list[AIAction]) -> None:
-        """Execute a list of AI actions."""
-        current_level = max(1, min(self.state.corruption_level, self.max_corruption_level))
-        floor = self.corruption_floors[current_level]
-
-        for action in actions:
-            params = action.params or {}
-
-            match action.action:
-                case "set_config":
-                    # Apply config changes, respecting FLOORS (minimums)
-                    if "popupMod" in params:
-                        val = max(params["popupMod"], floor["popupMod"])
-                        self.settings.image_chance = val
-                        logging.info(f"AI set popupMod = {val} (floor: {floor['popupMod']})")
-                    if "vidMod" in params:
-                        val = max(params["vidMod"], floor["vidMod"])
-                        self.settings.video_chance = val
-                        logging.info(f"AI set vidMod = {val} (floor: {floor['vidMod']})")
-                    if "audioMod" in params:
-                        val = max(params["audioMod"], floor["audioMod"])
-                        self.settings.audio_chance = val
-                        logging.info(f"AI set audioMod = {val} (floor: {floor['audioMod']})")
-                    if "promptMod" in params:
-                        val = min(max(params["promptMod"], floor["promptMod"]), 3)  # Cap at 3%
-                        self.settings.prompt_chance = val
-                        logging.info(f"AI set promptMod = {val}%")
-                    if "capPopChance" in params:
-                        val = max(params["capPopChance"], floor["capPopChance"])
-                        self.settings.subliminal_chance = val
-                        logging.info(f"AI set capPopChance = {val}")
-                    if "denialChance" in params:
-                        val = max(params["denialChance"], floor["denialChance"])
-                        self.settings.denial_chance = val
-                        logging.info(f"AI set denialChance = {val}")
-                    if "hypnoChance" in params:
-                        val = max(params["hypnoChance"], floor["hypnoChance"])
-                        self.settings.hypno_chance = val
-                        logging.info(f"AI set hypnoChance = {val}")
-                    if "notificationChance" in params:
-                        val = max(params["notificationChance"], floor["notificationChance"])
-                        self.settings.notification_chance = val
-                        logging.info(f"AI set notificationChance = {val}")
-                    if "movingChance" in params:
-                        val = min(max(params["movingChance"], floor["movingChance"]), 10)  # Max 10%
-                        self.settings.moving_chance = val
-                        logging.info(f"AI set movingChance = {val}%")
-                    if "videoVolume" in params:
-                        self.settings.video_volume = max(params["videoVolume"], floor["videoVolume"])
-                        logging.info(f"AI set videoVolume = {self.settings.video_volume}")
-                    if "audioVolume" in params:
-                        self.settings.audio_volume = max(params["audioVolume"], floor["audioVolume"])
-                        logging.info(f"AI set audioVolume = {self.settings.audio_volume}")
-                    if "buttonless" in params:
-                        self.settings.buttonless = params["buttonless"]
-                        logging.info(f"AI set buttonless = {self.settings.buttonless}")
-                    if "timeoutPopups" in params:
-                        self.settings.timeout_enabled = params["timeoutPopups"]
-                        if self.settings.timeout_enabled:
-                            self._apply_timeout_to_existing()
-                        logging.info(f"AI set timeoutPopups = {self.settings.timeout_enabled}")
-                    if "panicDisabled" in params:
-                        self.settings.panic_disabled = params["panicDisabled"]
-                        logging.info(f"AI set panicDisabled = {self.settings.panic_disabled}")
-
-                # Cap denial/hypno based on current floor — normal levels stay clean
-                    floor = self.corruption_floors.get(self.state.corruption_level, {})
-                    if floor.get("special_type") != "denial":
-                        self.settings.denial_chance = min(
-                            self.settings.denial_chance, floor.get("denialChance", 100)
-                        )
-                    if floor.get("special_type") != "hypno":
-                        self.settings.hypno_chance = min(
-                            self.settings.hypno_chance, floor.get("hypnoChance", 100)
-                        )
-
-                case "set_mood":
-                    moods = params.get("moods", [])
-                    if moods:
-                        self.pack.active_moods = set(moods)
-                        logging.info(f"AI set moods = {moods}")
-
-                case "enable_mood":
-                    mood = params.get("mood", "")
-                    if mood:
-                        self.pack.active_moods.add(mood)
-                        logging.info(f"AI enabled mood = {mood}")
-
-                case "disable_mood":
-                    mood = params.get("mood", "")
-                    if mood:
-                        self.pack.active_moods.discard(mood)
-                        logging.info(f"AI disabled mood = {mood}")
-
-                case "set_delay":
-                    delay = params.get("delay_ms", self.settings.ai_turn_delay)
-                    self.settings.ai_turn_delay = delay
-                    logging.info(f"AI set delay = {delay}ms")
-
-                case "speak":
-                    text = params.get("text", "")
-                    if text and self.settings.ai_tts_enabled:
-                        self._enqueue_tts(text)
-                        logging.info(f"AI speaks: {text}")
-
-                case "forced_speak":
-                    text = params.get("text", "")
-                    if text and self.settings.ai_tts_enabled:
-                        self._enqueue_tts(text)
-                        logging.info(f"Forced TTS (AI): '{text}'")
-
-                case "screenshot":
-                    # Screenshot — just analyze state and speak
-                    pass
-
-                case "corrupt":
-                    if self.pack_mode:
-                        # Pack mode: the vanilla trigger owns level advancement —
-                        # the AI shouldn't hand-advance the pack's clock.
-                        logging.info("AI corrupt action ignored (pack mode — vanilla trigger owns levels)")
-                    else:
-                        new_level = min(self.state.corruption_level + 1, self.max_corruption_level)
-                        if new_level != self.state.corruption_level:
-                            self.state.corruption_level = new_level
-                            self.settings.ai_turn_delay = self.corruption_floors[new_level]["delay_ms"]
-                            self.clear_xp()
-                            logging.info(f"AI advanced corruption to level {new_level}, delay={self.settings.ai_turn_delay}ms")
-                            if self.settings.ai_tts_enabled:
-                                self._enqueue_tts(f"Level {new_level}~ It's getting worse~")
-
-                case "de_corrupt":
-                    if self.pack_mode:
-                        logging.info("AI de_corrupt action ignored (pack mode — vanilla trigger owns levels)")
-                    else:
-                        new_level = max(self.state.corruption_level - 1, 1)
-                        if new_level != self.state.corruption_level:
-                            self.state.corruption_level = new_level
-                            self.settings.ai_turn_delay = self.corruption_floors[new_level]["delay_ms"]
-                            self.clear_xp()
-                            logging.info(f"AI lowered corruption to level {new_level}, delay={self.settings.ai_turn_delay}ms")
-                            if self.settings.ai_tts_enabled:
-                                self._enqueue_tts(f"Level {new_level}~ A moment of rest~")
-
-                case "start_denial_burst":
-                    # Denial burst — special levels handle this now
-                    pass
-
-                case "start_hypno_burst":
-                    # Hypno burst — special levels handle this now
-                    pass
-
-                case "start_buttonless_burst":
-                    # Use config value for duration, fall back to hardcoded default
-                    config_turns = getattr(self.settings, "ai_buttonless_burst_turns", BUTTONLESS_BURST_TURNS)
-                    duration = params.get("duration_turns", config_turns)
-                    # Don't start while TTS is in flight (the queue serializes; forced view is the exception).
-                    # Line is enqueued first, then buttons vanish — synced to the audio start.
-                    self._wait_tts_idle()
-                    if self.settings.ai_tts_enabled:
-                        self._enqueue_tts("No more close buttons~ You're stuck here now~ Popups won't even let you click them away~")
-                    self._active_bursts["buttonless"] = duration
-                    self.settings.buttonless = True
-                    self.settings.clickthrough_enabled = True  # Prevent clicks from closing popups
-                    self.settings.timeout_enabled = True
-                    self._apply_timeout_to_existing()
-                    self.settings.moving_chance = 10
-                    self._burst_cooldown = 10  # 10 turn cooldown (was only set by the auto-trigger)
-                    logging.info(f"Buttonless burst started for {duration} turns (buttonless + clickthrough + timeout + moving)")
-
-                case "spawn_prompt":
-                    text = params.get("text", "")
-                    if text:
-                        # Spawn a prompt popup with the AI's custom text
-                        try:
-                            from features.prompt import Prompt
-                            Prompt(self.settings, self.pack, self.state, prompt=text)
-                            logging.info(f"AI spawned prompt: {text[:50]}")
-                        except Exception as e:
-                            logging.warning(f"Failed to spawn prompt: {e}")
-
-                case "set_caption":
-                    # 12-word hard cap — renders on top of popups, keep it short
-                    text = " ".join(str(params.get("text", "")).split()[:12])
-                    if text:
-                        expires = self.turn_count + CUSTOM_CAPTION_TURNS
-                        self._custom_captions.append((text, expires))
-                        self._recent_captions.append(text)  # rolling anti-repetition memory
-                        logging.info(f"AI set custom caption (expires turn {expires}): {text[:50]}")
-
-                case "close_popups":
-                    self.state.close_all_popups()
-                    logging.info("AI closed all popups")
-
-                case "wait":
-                    pass
-
-                case "forced_view":
-                    self._run_forced_view(root)
 
     # ---- Forced View: AI picks image, analyzes it, spawns oversized popup + TTS ----
 
@@ -3250,8 +2475,9 @@ Match descriptors to what the user set:
                 pass
 
     def run_turn(self, root) -> None:
-        """Run one AI turn: query the API and execute actions (background thread)."""
-        self.turn_count += 1
+        """Run one turn tick (background thread): bursts, spam closes, XP,
+        corruption advance, forced TTS/view triggers. (The old per-turn
+        AI query/action pipeline was removed with the centralized prompts.)"""
 
         # Trigger vision analysis
     # ---- Screen awareness config removed ----
@@ -3267,8 +2493,6 @@ Match descriptors to what the user set:
             # Update burst timers (decrement, end expired bursts)
             self._update_bursts()
 
-            # Update custom captions (remove expired)
-            self._update_custom_captions()
 
             # Pack mode: announce level-ups via a prompt-based TTS line (the
             # vanilla trigger advanced the level, so we detect the change here)
