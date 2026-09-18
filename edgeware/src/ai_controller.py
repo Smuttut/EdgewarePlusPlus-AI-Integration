@@ -45,11 +45,6 @@ from state import State
 # timeoutPopups: enabled dynamically when popup count gets high to prevent lag.
 
 # Dynamic corruption floors — generated at startup based on mood count + pre-analysis
-# Structure: dict keyed by level number (1-indexed)
-CORRUPTION_FLOORS: dict[int, dict] = {}
-MAX_CORRUPTION_LEVEL = 0
-
-
 def generate_dynamic_corruption_floors(pre_analysis_cache: dict[str, Any], settings: Any = None) -> dict[int, dict]:
     """Generate corruption floors dynamically based on mood count, pre-analysis, and user config.
 
@@ -241,25 +236,7 @@ def get_xp_threshold(level: int, max_level: int, mode: str = "escalating", growt
     threshold = base * (multiplier ** (level - 1))
     return max(int(threshold), 10)
 
-# Legacy thresholds (L1-L11) — kept for backward compatibility with state files.
-# New sessions use get_xp_threshold() instead.
-XP_THRESHOLDS = {
-    1: 15,   # L1→L2 — snappy start
-    2: 28,   # L2→L3
-    3: 42,   # L3→L4
-    4: 58,   # L4→L5
-    5: 78,   # L5→L6
-    6: 100,  # L6→L7
-    7: 125,  # L7→L8
-    8: 155,  # L8→L9
-    9: 190,  # L9→L10
-    10: 230, # L10→L11
-    11: 280, # L11→L12
-}
-
-# XP Sources per turn — time XP halved to slow leveling
-XP_TIME_PER_TURN = 0.5
-XP_SPAM_CLOSE_BONUS = 3
+# XP Sources per turn
 XP_LEAVE_BE_BONUS = 2
 XP_IDLE_BONUS = 2
 XP_MOOD_CHANGE = 1
@@ -282,7 +259,6 @@ POPUP_TIMEOUT_CLEAR_THRESHOLD = 15  # Disable timeout when popup count drops bel
 class BehaviorStats:
     """Tracks user interaction patterns for corruption influence."""
     popups_closed: int = 0
-    popups_spawned: int = 0
     popups_left_open: int = 0  # popups that were left for 30+ seconds
     idle_seconds: int = 0
     close_times: list[float] = field(default_factory=list)  # timestamps of recent closes
@@ -305,10 +281,6 @@ class BehaviorStats:
         """True if user has left 5+ popups open (not closed them)."""
         return self.popups_left_open >= 5
 
-
-VISION_SCREEN_PROMPT = """Describe this desktop screenshot. Count visible popups (look for rectangular windows, images, or video overlays), note any open webpages or apps, and describe the overall state. The desktop background is dark — do NOT confuse a dark background with an empty screen. If you see popups, count them. If the screen looks mostly dark with no windows, say the screen is quiet (not empty).
-
-Return ONLY a JSON object like: {"popup_count": N, "description": "...", "busy_level": "quiet/medium/full", "notes": "..."}"""
 
 VISION_PRE_ANALYSIS_PROMPT = """Analyze this image and rate its sexual explicitness on a scale of 1-12:
 1-3: Casual / relaxed — clothed, subtle, everyday poses
@@ -362,24 +334,6 @@ SHARED_CORE = """You are the AI controller for Edgeware++, a popup goon program.
 ## Output Discipline
 - Return ONLY the JSON object the task asks for — exact fields, exact shape.
 - No markdown, no code fences, no explanation before or after the JSON."""
-
-
-# One copy of the 12-row sex x tier instruction table (was duplicated in 5
-# prompt builders). Keyed by (sex_key, tier_num). sex_key is "girl" or "boy".
-TIER_INSTRUCTIONS: dict[tuple[str, int], str] = {
-    ("girl", 1): "Be gentle and playful — tell her to rub her clit softly, feel her nipples getting hard, admire the images.",
-    ("girl", 2): "Be more forward — tell her to push her fingers deeper, pinch her nipples, squeeze her breasts.",
-    ("girl", 3): "Be firmer — tell her to go faster, no more teasing, get serious.",
-    ("girl", 4): "Be urgent and demanding — tell her to finger herself faster, grind her hips, feel her pussy getting wet.",
-    ("girl", 5): "Be intense — make her feel cum is right there, tell her to hold on.",
-    ("girl", 6): "Command her to cum — tell her to squeeze her breasts, rub her clit, let it all out.",
-    ("boy", 1): "Be gentle and playful — tell him to stroke his cock slowly, fondle his balls, admire the images.",
-    ("boy", 2): "Be more forward — tell him to stroke his cock faster, squeeze his dick, feel pre-cum leaking.",
-    ("boy", 3): "Be firmer — tell him to go faster, no more teasing, get serious.",
-    ("boy", 4): "Be urgent and demanding — tell him to jerk it faster, grab his cock, feel cum building.",
-    ("boy", 5): "Be intense — make him feel cum is right there, tell him to hold on.",
-    ("boy", 6): "Command him to cum — tell him to squeeze his cock, stroke it fast, let it all out.",
-}
 
 
 # Rich per-tier voice instructions — the single source for TTS escalation.
@@ -514,20 +468,6 @@ class AIController:
 
         self.pack.corruption_levels = levels_list
         logging.info(f"Dynamic corruption: replaced pack levels with {len(levels_list)} dynamic floors")
-
-    def _sync_pack_to_dynamic(self) -> None:
-        """Trim our dynamic floors to match the pack's corruption level count."""
-        pack_count = len(self.pack.corruption_levels)
-        if not pack_count:
-            return
-
-        # Keep only floors up to pack's level count
-        trimmed = {k: v for k, v in self.corruption_floors.items() if k <= pack_count}
-        if trimmed:
-            self.corruption_floors = trimmed
-            self.max_corruption_level = len(self.corruption_floors)
-            self.state.corruption_level = max(1, min(self.state.corruption_level, self.max_corruption_level))
-            logging.info(f"Pack corruption: trimmed dynamic floors to {self.max_corruption_level} levels to match pack")
 
         # ─── Level config generation (one call per level) ----
 
@@ -1186,9 +1126,8 @@ class AIController:
     # ---- Behavior tracking API ----
 
     def record_popup_spawn(self) -> None:
-        """Called when a popup is spawned."""
-        with self._behavior_lock:
-            self.behavior.popups_spawned += 1
+        """Called when a popup is spawned. (Spawn count is no longer tracked.)"""
+        pass
 
     def record_popup_close(self) -> None:
         """Called when a popup is closed."""
@@ -1198,16 +1137,6 @@ class AIController:
             # Keep only last 30 seconds of close history
             cutoff = time.time() - 30
             self.behavior.close_times = [t for t in self.behavior.close_times if t > cutoff]
-
-    def record_popup_left_open(self) -> None:
-        """Called when a popup has been left open for 30+ seconds."""
-        with self._behavior_lock:
-            self.behavior.popups_left_open += 1
-
-    def record_idle_time(self, seconds: int) -> None:
-        """Called when user is detected as idle."""
-        with self._behavior_lock:
-            self.behavior.idle_seconds += seconds
 
     # ---- XP System ----
 
@@ -1421,7 +1350,6 @@ class AIController:
     def _speak_tts_sync(self, text: str) -> None:
         """Speak text using the selected TTS engine (sync, blocking within the TTS thread)."""
         import os
-        import subprocess
         import tempfile
 
         fd, tmp_path = tempfile.mkstemp(suffix=".mp3")

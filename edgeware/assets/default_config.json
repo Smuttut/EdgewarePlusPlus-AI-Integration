@@ -147,8 +147,6 @@
   "aiForcedViewMinInterval": 20,
   "aiForcedTtsFrequency": 8,
   "aiForcedTtsMinInterval": 15,
-  "aiScreenAwareness": 1,
-  "aiScreenFrequency": 10,
   "aiTtsEnabled": 1,
   "aiTtsVolume": 100,
   "aiEdgeTtsEnabled": 1,
