@@ -264,6 +264,7 @@ CONFIG_ITEMS = {
     "ai_forced_tts_frequency": Item("aiForcedTtsFrequency", NONNEGATIVE, IntVar, int),
     "ai_forced_tts_min_interval": Item("aiForcedTtsMinInterval", NONNEGATIVE, IntVar, int),
     "ai_tts_enabled": Item("aiTtsEnabled", BOOLEAN, BooleanVar, bool),
+    "ai_tts_volume": Item("aiTtsVolume", Schema(All(int, Range(min=0, max=200))), IntVar, int),
     # TTS engine selection — mutually exclusive; both can be on, but only one is used
     "ai_edge_tts_enabled": Item("aiEdgeTtsEnabled", BOOLEAN, BooleanVar, bool),
     "ai_pocket_tts_enabled": Item("aiPocketTtsEnabled", BOOLEAN, BooleanVar, bool),

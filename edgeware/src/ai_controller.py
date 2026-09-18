@@ -1403,7 +1403,7 @@ class AIController:
         with self._tts_active_lock:
             self._tts_active_count += 1
         try:
-            play_audio_file(tmp_path)
+            play_audio_file(tmp_path, volume=self.settings.ai_tts_volume)
         finally:
             with self._tts_active_lock:
                 self._tts_active_count -= 1

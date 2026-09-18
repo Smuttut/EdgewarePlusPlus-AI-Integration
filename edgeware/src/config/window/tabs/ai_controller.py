@@ -31,7 +31,7 @@ from tkinter import (
 import tkinter.ttk as ttk
 
 from config.vars import Vars
-from config.window.widgets.layout import ConfigRow, ConfigSection, ConfigToggle, set_enabled_when
+from config.window.widgets.layout import ConfigRow, ConfigScale, ConfigSection, ConfigToggle, set_enabled_when
 from config.window.widgets.scroll_frame import ScrollFrame
 from config.window.widgets.tooltip import CreateToolTip
 
@@ -241,6 +241,13 @@ class AIControllerTab(ScrollFrame):
         vars.ai_edge_tts_enabled.trace_add("write", on_edge_toggled)
         vars.ai_pocket_tts_enabled.trace_add("write", on_pocket_toggled)
 
+        # ── TTS playback volume (shared by both engines, 0-200%) ──
+        tts_vol_frame = Frame(tts_section)
+        tts_vol_frame.pack(fill="x", padx=(10, 0), pady=(4, 0))
+        Label(tts_vol_frame, text="── TTS Playback ──", font=("", -1, "bold")).pack(anchor="w", pady=2)
+        tts_volume = ConfigScale(tts_vol_frame, "TTS Volume (% — both engines, above 100% amplifies)", variable=vars.ai_tts_volume, from_=0, to=200, enabled=(vars.ai_tts_enabled, True))
+        tts_volume.pack()
+
         # ── EDGE TTS sub-section ──
         edge_frame = Frame(tts_section)
         edge_frame.pack(fill="x", padx=(10, 0), pady=(4, 0))
@@ -355,7 +362,7 @@ class AIControllerTab(ScrollFrame):
 
                 from audio_playback import play_audio_file, describe_playback_failure
 
-                played = play_audio_file(tmp_path)
+                played = play_audio_file(tmp_path, volume=vars.ai_tts_volume.get())
                 if not played:
                     from tkinter import messagebox
                     messagebox.showerror("Edge TTS Test Failed", describe_playback_failure())
@@ -628,7 +635,7 @@ class AIControllerTab(ScrollFrame):
                 try:
                     sample_text = "Hello gooner. Ready to get corrupted?"
                     if engine.synthesize(sample_text, tmp_path):
-                        if play_audio_file(tmp_path):
+                        if play_audio_file(tmp_path, volume=vars.ai_tts_volume.get()):
                             result["ok"] = True
                         else:
                             result["error"] = describe_playback_failure()

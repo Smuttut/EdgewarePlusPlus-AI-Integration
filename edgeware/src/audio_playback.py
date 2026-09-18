@@ -55,12 +55,15 @@ def _ensure_bundled_dll_path() -> None:
         pass
 
 
-def play_audio_file(path: str, timeout: int = 60) -> bool:
+def play_audio_file(path: str, timeout: int = 60, volume: int = 100) -> bool:
     """Play an audio file and block until it finishes.
 
     Tries the bundled libmpv (Python ``mpv`` binding) first, then a system
     ``mpv`` executable. Returns ``True`` if the file was played, ``False`` if
     no playback path succeeded.
+
+    ``volume`` is the playback level in percent (0-200; above 100 is
+    amplification, which mpv supports without clipping).
     """
     _ensure_bundled_dll_path()
 
@@ -69,7 +72,7 @@ def play_audio_file(path: str, timeout: int = 60) -> bool:
     try:
         import mpv
 
-        player = mpv.MPV(vo="null", terminal=False, osc=False)
+        player = mpv.MPV(vo="null", terminal=False, osc=False, volume=volume)
         try:
             player.play(str(path))
             player.wait_for_playback(timeout=timeout)
@@ -86,7 +89,7 @@ def play_audio_file(path: str, timeout: int = 60) -> bool:
     # 2. System mpv executable fallback (covers Linux/macOS and manual installs).
     try:
         proc = subprocess.Popen(
-            ["mpv", "--no-terminal", "--no-osc", "--no-video", str(path)],
+            ["mpv", "--no-terminal", "--no-osc", "--no-video", f"--volume={volume}", str(path)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
