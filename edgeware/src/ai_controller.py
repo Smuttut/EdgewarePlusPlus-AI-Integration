@@ -198,12 +198,22 @@ def generate_dynamic_corruption_floors(pre_analysis_cache: dict[str, Any], setti
             "active_moods": active_moods,
         }
 
-    # Log special level placement
+    # Log special level placement with an accurate reason for any missing one:
+    # "no room" only when the eligible range was empty, otherwise the % roll failed.
+    parts = []
     if denial_level:
-        logging.info(f"Dynamic floors: denial level at {denial_level}, hypno level at {hypno_level}, "
-                     f"total {total_levels} levels ({mood_count} single + {total_levels - mood_count} mixed)")
+        parts.append(f"denial@{denial_level}")
     else:
-        logging.info(f"Dynamic floors: {total_levels} levels ({mood_count} single + {total_levels - mood_count} mixed, no special levels — not enough room)")
+        parts.append(f"denial ({'no room' if not denial_eligible else 'failed roll'})")
+    if hypno_level:
+        parts.append(f"hypno@{hypno_level}")
+    else:
+        parts.append(f"hypno ({'no room' if not hypno_eligible else 'failed roll'})")
+
+    if denial_level or hypno_level:
+        logging.info(f"Dynamic floors: {total_levels} levels ({mood_count} single + {total_levels - mood_count} mixed, {', '.join(parts)})")
+    else:
+        logging.info(f"Dynamic floors: {total_levels} levels ({mood_count} single + {total_levels - mood_count} mixed, no special levels — {', '.join(parts)})")
 
     return floors
 
