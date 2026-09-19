@@ -24,8 +24,9 @@ import utils
 from config.settings import Settings
 from os_utils import set_borderless
 from pack import Pack
+from roll import roll
 from state import State
-from PIL import Image, ImageTk
+from PIL import Image, ImageFilter, ImageTk
 
 
 class ForcedViewPopup:
@@ -74,12 +75,38 @@ class ForcedViewPopup:
 
         # Resize image to fit popup while preserving aspect ratio
         img = img.resize((self.width, self.height), Image.LANCZOS)
-        photo = ImageTk.PhotoImage(img)
 
-        # Image label — fills entire window
-        label = Label(self.window, image=photo, bg="black")
-        label.image = photo  # Keep reference
-        label.pack(fill="both", expand=True)
+        # Denial level: blur the image so the content can't be seen properly
+        # (same filter set as regular popups; settings.denial_chance is 100 on denial levels).
+        self.denial = roll(self.settings.denial_chance)
+        if self.denial:
+            filters = [ImageFilter.GaussianBlur(5), ImageFilter.GaussianBlur(10), ImageFilter.GaussianBlur(20), "resizeblur"]
+            weights = [1, 1, 1, 3]  # resizeblur = same probability as choosing a gaussian blur
+            chosen = random.choices(filters, weights=weights)[0]
+            if chosen == "resizeblur":
+                shrink_d = random.randint(5, 15)
+                img = img.resize((int(self.width / shrink_d), int(self.height / shrink_d)), Image.BILINEAR)
+                img = img.resize((self.width, self.height), Image.NEAREST)
+            else:
+                img = img.filter(chosen)
+
+        # Hypno level: hypnotic spiral overlaid on the content (same compositing as regular popups).
+        self.hypno = roll(self.settings.hypno_chance)
+        if self.hypno:
+            from features.video_player import VideoPlayer
+            img = img.convert("RGBA")
+            img.putalpha(int((1 - self.settings.hypno_opacity) * 255))
+            self.player = VideoPlayer(self.window, self.settings, self.width, self.height)
+            self.player.properties["video-scale-x"] = max(self.width / self.height, 1)
+            self.player.properties["video-scale-y"] = max(self.height / self.width, 1)
+            self.player.play(self.pack.random_hypno(), img)
+        else:
+            photo = ImageTk.PhotoImage(img)
+
+            # Image label — fills entire window
+            label = Label(self.window, image=photo, bg="black")
+            label.image = photo  # Keep reference
+            label.pack(fill="both", expand=True)
 
         # Comment overlay removed — TTS speaks the analysis instead
         self.window.geometry(f"{self.width}x{self.height}+{self.x}+{self.y}")
@@ -103,6 +130,13 @@ class ForcedViewPopup:
                 time.sleep(0.03)
         except TclError:
             pass
+
+        # Clean up the hypno video player (if it was used)
+        if getattr(self, "player", None) is not None:
+            try:
+                self.player.close()
+            except Exception:
+                pass
 
         # Clean up state
         if self.window in self.state.popups:

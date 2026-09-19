@@ -1667,18 +1667,31 @@ class AIController:
 
         if override_state == "close":
             lines.append(
-                f"User state: Close to orgasm — fighting the urge to cum! "
-                f"(Level {level} of {max_level} — that's early if you're not near the end.)"
+                f"User state: The user is AT THE EDGE right now, holding back (Level {level} of {max_level}). "
+                f"Reference the level in your line: if it's early, tease how early it is to be this close already. "
+                f"If it's late, tease how long they've taken to get here."
             )
         elif override_state == "cumming":
             lines.append(
-                f"User state: Actively cumming right now! (Level {level} of {max_level}.)"
+                f"User state: The user is CUMMING right now (Level {level} of {max_level}). "
+                f"Reference the level: if it's early, react to how early this is. "
+                f"If it's late, react to how good it is to finally get here."
             )
 
         if special_context == "denial":
-            lines.append("Level context: This is a DENIAL level — remind them they can't cum yet!")
+            lines.append(
+                "Level context: This is a DENIAL level — every popup is blurred so the user can tell "
+                "something is there but can't see it properly, and the captions are replaced with denial texts. "
+                "The denial is in not being allowed to SEE, not just not being allowed to finish. "
+                "Play to that frustration: they can feel it's there but can't get a clear look."
+            )
         elif special_context == "hypno":
-            lines.append("Level context: This is a HYPNO level — tell them they're hypnotized and drooling!")
+            lines.append(
+                "Level context: This is a HYPNO level — a hypnotic spiral is overlaid on every popup, "
+                "mesmerizing the user. The content is still visible underneath at reduced opacity, "
+                "but the spiral is pulling their focus. They're getting hypnotized, can't look away, "
+                "drooling while the spiral spins."
+            )
 
         return "\n".join(lines)
 
