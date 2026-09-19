@@ -1449,7 +1449,7 @@ class AIController:
         Thread(target=self._generate_forced_tts, args=(prompt,), daemon=True).start()
 
     def _get_tier(self, level: int) -> tuple[int, str, str]:
-        """Return (tier_num, tier_description, special_context) based on corruption level.
+        """Return (tier_num, special_context) based on corruption level.
 
         6 tiers mapped by progress percentage (0.0 to 1.0 across all levels).
         Tier 1: First ~15% — warm up, atmospheric
@@ -1464,17 +1464,17 @@ class AIController:
         progress = (level - 1) / max(max_level - 1, 1)  # 0.0 to 1.0
 
         if progress < 0.15:
-            tier_num, tier_desc = 1, "Warm up — gentle, atmospheric, build the mood"
+            tier_num = 1
         elif progress < 0.35:
-            tier_num, tier_desc = 2, "Start touching — guide them to go further"
+            tier_num = 2
         elif progress < 0.55:
-            tier_num, tier_desc = 3, "Getting serious — firmer, more direct"
+            tier_num = 3
         elif progress < 0.75:
-            tier_num, tier_desc = 4, "Building pressure — urgent, demanding"
+            tier_num = 4
         elif progress < 0.90:
-            tier_num, tier_desc = 5, "Holding on — intense, denial-adjacent, don't let go"
+            tier_num = 5
         else:
-            tier_num, tier_desc = 6, "Final level — cum now, maximum intensity, release"
+            tier_num = 6
 
         # Check if this is a special level
         special_context = ""
@@ -1485,7 +1485,7 @@ class AIController:
         elif special_type == "hypno":
             special_context = "hypno"
 
-        return (tier_num, tier_desc, special_context)
+        return (tier_num, special_context)
     def _user_anatomy(self) -> dict:
         """Full picture of the user's anatomy: cock/testicles/pussy/breasts dict.
 
@@ -1645,7 +1645,7 @@ class AIController:
         denial/hypno level context. The escalation and button override live here
         centrally instead of being re-derived in each prompt builder."""
         max_level = getattr(self, "max_corruption_level", 12) or 12
-        tier_num, tier_desc, special_context = self._get_tier(level)
+        tier_num, special_context = self._get_tier(level)
 
         sex = self.settings.user_sex or "not_set"
         sex_key = sex if sex != "not_set" else "boy"
@@ -1663,7 +1663,6 @@ class AIController:
         lines = [f"Level: {level}/{max_level}"]
         if popup_count is not None:
             lines.append(f"Popups: {popup_count}")
-        lines.append(f"Intensity: {tier_desc}")
         lines.append(tier_prompt)
 
         if override_state == "close":
