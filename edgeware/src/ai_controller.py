@@ -674,16 +674,25 @@ class AIController:
             logging.info(f"Level {level} caption skipped — already at level {self.state.corruption_level}")
             return
 
-        # The caption task: a 12-word direct command rendered on top of the
-        # popups. No example lines — shape description only.
+        # The caption task: a short, teasing, personality-forward line rendered
+        # on top of the popups. No example lines — shape description only.
+        # The mood reference is content (tease about what's shown), not a
+        # structural rule, so the character's voice leads.
         task_text = (
             f"## Task\n"
             f"Level just advanced to {level}/{self.max_corruption_level}.\n"
-            f"Write ONE caption that renders on top of the popups: a direct command to the user "
-            f"(imperative, second person) — what they should do with their own body right now; "
-            f"explicit + degrading. Use only body parts the user actually has. Start on the action, "
-            f"END ON WHAT THE POPUPS SHOW, never trail off mid-phrase. Fresh angle every time — "
-            f"never the same sentence structure twice. MAX 12 words.\n"
+            f"Write ONE short caption that renders on top of the popups. It is a small "
+            f"teasing line, not a full instruction — the character muttering a pointed "
+            f"comment to the user about what they are about to watch.\n"
+            f"Let the character's own personality shine — this is the character's voice, "
+            f"not a template.\n"
+            f"Include a small teasing line ABOUT THE CURRENT MOOD (from 'The Current Scene'): "
+            f"reference what the popups show — the subject, the style, the fetish — "
+            f"specifically, not generically.\n"
+            f"Vary the shape every time. Pick a fresh form: a command, a question, a short "
+            f"observation, a jab, a petting line, or an all-caps punch — never the same "
+            f"sentence structure twice, and open with different words each time.\n"
+            f"Aim for ~5-9 words, MAX 12. It is a caption, not a paragraph.\n"
             f'Return ONLY a JSON object: {{"caption": "..."}}'
         )
         prompt = self.build_session_prompt(task_text, level=level)
