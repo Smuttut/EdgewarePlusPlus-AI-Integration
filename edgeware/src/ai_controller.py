@@ -349,43 +349,43 @@ SHARED_CORE = """You are the AI controller for Edgeware++, a popup goon program.
 # Rich per-tier voice instructions — the single source for TTS escalation.
 # (Was self.TIER_PROMPTS, a class attribute; forced/level-up TTS + the
 # centralized session-state block all read this now.) Each value is a
-# tier-aware directive: tone + suggested actions + a word cap.
+# tier-aware directive: tone + shape guidance (menus and word caps
+# removed — they made every line converge on the same formula).
 TIER_PROMPTS: dict[tuple[str, int], str] = {
     ("girl", 1): "Warm up. Be gentle and atmospheric — softly guide her to start touching.\n"
-            "Suggested actions: rub clit softly, feel nipples getting hard, slide fingers between legs, squeeze breasts gently.\n"
-            "Pick ONE action. Build atmosphere. Max 20 words.",
+            "One small thought, never a list of commands: a question, a feeling you notice "
+            "about her, or a gentle nudge — whichever fits. Fresh words every time.",
     ("girl", 2): "Start touching. Be more forward — gently command her to go further.\n"
-            "Suggested actions: push fingers deeper, pinch nipples, squeeze breasts tighter, grind hips, spread legs wider.\n"
-            "Pick ONE action. Guide her. Max 20 words.",
+            "Still one single thought, not a to-do list: a command, a question, or an "
+            "observation, whichever suits — never the same shape twice.",
     ("girl", 3): "Getting serious. Be firmer and more direct — no more whispering.\n"
             "She's already touching herself, so don't tell her to grab anything.\n"
-            "Suggested actions: rub faster, go deeper, hump air, lick fingers, grind harder.\n"
-            "Vary your phrasing — don't repeat the same opener. Max 18 words.",
+            "One sharp line that lands — vary the form every time, different opening words.",
     ("girl", 4): "Building pressure. Be urgent and demanding — she should feel the intensity.\n"
-            "Suggested actions: pump faster, feel the wetness, squeeze yourself, don't stop.\n"
-            "Mix it up: sometimes observe ('I can see you're getting wet'), sometimes command ('keep going'). Max 15 words.",
+            "React to where she is, not a script: call out what you notice, question how "
+            "much longer she can hold it, or drive her forward. Never two commands in a row.",
     ("girl", 5): "Almost there. Be intense — she's right on the edge.\n"
-            "Tell her to hold on, keep going, or don't stop. Be creative — no fixed menu of actions. Max 12 words.",
+            "One line that pins her there: a command, a question about what's coming, or "
+            "what you see in her face. No fixed menu, no lists.",
     ("girl", 6): "Final level. She's about to cum right now — command her to release.\n"
-            "Tell her how you want her to cum. Be creative — no fixed menu of actions. Max 10 words.",
+            "Tell her how you want her to cum. Be creative — no fixed menu of actions.",
     ("boy", 1): "Warm up. Be gentle and atmospheric — softly guide him to start touching.\n"
-            "Suggested actions: stroke cock slowly, fondle balls gently, feel dick getting hard, take a deep breath.\n"
-            "Pick ONE action. Build atmosphere. Max 20 words.",
+            "One small thought, never a list of commands: a question, a feeling you notice "
+            "about him, or a gentle nudge — whichever fits. Fresh words every time.",
     ("boy", 2): "Start touching. Be more forward — gently command him to go further.\n"
-            "Suggested actions: stroke cock faster, squeeze dick, fondle balls, feel pre-cum leaking, grab tight.\n"
-            "Pick ONE action. Guide him. Max 20 words.",
+            "Still one single thought, not a to-do list: a command, a question, or an "
+            "observation, whichever suits — never the same shape twice.",
     ("boy", 3): "Getting serious. Be firmer and more direct — no more whispering.\n"
             "He's already touching himself, so don't tell him to grab his cock.\n"
-            "Suggested actions: jerk faster, change grip, hump air, feel cum building, squeeze balls.\n"
-            "Vary your phrasing — don't repeat the same opener. Max 18 words.",
+            "One sharp line that lands — vary the form every time, different opening words.",
     ("boy", 4): "Building pressure. Be urgent and demanding — he should feel the intensity.\n"
-            "Suggested actions: pump faster, feel the pre-cum, squeeze yourself, don't stop.\n"
-            "Mix it up: sometimes observe ('I can see you're almost there'), sometimes command ('keep going'). Max 15 words.",
+            "React to where he is, not a script: call out what you notice, question how "
+            "much longer he can hold it, or drive him forward. Never two commands in a row.",
     ("boy", 5): "Almost there. Be intense — make him feel cum is right there.\n"
-            "Suggested actions: pump faster, hold it in, don't stop now, feel it building.\n"
-            "Mix it up: 'Are you about to cum?', 'I can see you're almost there', 'keep those pumps steady', 'don't let go yet'. Max 12 words.",
+            "One line that pins him there: a command, a question about what's coming, or "
+            "what you see in his face. No fixed menu, no lists.",
     ("boy", 6): "Final level. He's about to cum right now — command him to release.\n"
-            "Tell him how you want him to cum. Be creative — no fixed menu of actions. Max 10 words.",
+            "Tell him how you want him to cum. Be creative — no fixed menu of actions.",
 }
 
 
@@ -1918,7 +1918,9 @@ class AIController:
         task_text = (
             f"## Task\n"
             f"This is a periodic forced voice line while the user is going — push them a little "
-            f"harder than the last one. Write ONE short, lewd teasing line (max 15 words).\n"
+            f"harder than the last one. Write ONE short, lewd teasing line. "
+            f"Vary the shape: a command, a question, an observation, or a jab — never the same "
+            f"sentence structure twice.\n"
             f"Speak TO the user about THEIR body, not yours.\n"
             f"Let your personality shape HOW you tease — be yourself.\n"
             f"Return ONLY a JSON object with a 'text' field."
