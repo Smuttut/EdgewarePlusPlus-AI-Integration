@@ -348,44 +348,22 @@ SHARED_CORE = """You are the AI controller for Edgeware++, a popup goon program.
 
 # Rich per-tier voice instructions — the single source for TTS escalation.
 # (Was self.TIER_PROMPTS, a class attribute; forced/level-up TTS + the
-# centralized session-state block all read this now.) Each value is a
-# tier-aware directive: tone + shape guidance (menus and word caps
-# removed — they made every line converge on the same formula).
+# centralized session-state block all read this now.) Each value states
+# only WHERE we are in the session arc — tone, structure and line shape
+# are left to the character (SHARED_CORE + the TTS task texts).
 TIER_PROMPTS: dict[tuple[str, int], str] = {
-    ("girl", 1): "Warm up. Be gentle and atmospheric — softly guide her to start touching.\n"
-            "One small thought, never a list of commands: a question, a feeling you notice "
-            "about her, or a gentle nudge — whichever fits. Fresh words every time.",
-    ("girl", 2): "Start touching. Be more forward — gently command her to go further.\n"
-            "Still one single thought, not a to-do list: a command, a question, or an "
-            "observation, whichever suits — never the same shape twice.",
-    ("girl", 3): "Getting serious. Be firmer and more direct — no more whispering.\n"
-            "She's already touching herself, so don't tell her to grab anything.\n"
-            "One sharp line that lands — vary the form every time, different opening words.",
-    ("girl", 4): "Building pressure. Be urgent and demanding — she should feel the intensity.\n"
-            "React to where she is, not a script: call out what you notice, question how "
-            "much longer she can hold it, or drive her forward. Never two commands in a row.",
-    ("girl", 5): "Almost there. Be intense — she's right on the edge.\n"
-            "One line that pins her there: a command, a question about what's coming, or "
-            "what you see in her face. No fixed menu, no lists.",
-    ("girl", 6): "Final level. She's about to cum right now — command her to release.\n"
-            "Tell her how you want her to cum. Be creative — no fixed menu of actions.",
-    ("boy", 1): "Warm up. Be gentle and atmospheric — softly guide him to start touching.\n"
-            "One small thought, never a list of commands: a question, a feeling you notice "
-            "about him, or a gentle nudge — whichever fits. Fresh words every time.",
-    ("boy", 2): "Start touching. Be more forward — gently command him to go further.\n"
-            "Still one single thought, not a to-do list: a command, a question, or an "
-            "observation, whichever suits — never the same shape twice.",
-    ("boy", 3): "Getting serious. Be firmer and more direct — no more whispering.\n"
-            "He's already touching himself, so don't tell him to grab his cock.\n"
-            "One sharp line that lands — vary the form every time, different opening words.",
-    ("boy", 4): "Building pressure. Be urgent and demanding — he should feel the intensity.\n"
-            "React to where he is, not a script: call out what you notice, question how "
-            "much longer he can hold it, or drive him forward. Never two commands in a row.",
-    ("boy", 5): "Almost there. Be intense — make him feel cum is right there.\n"
-            "One line that pins him there: a command, a question about what's coming, or "
-            "what you see in his face. No fixed menu, no lists.",
-    ("boy", 6): "Final level. He's about to cum right now — command him to release.\n"
-            "Tell him how you want him to cum. Be creative — no fixed menu of actions.",
+    ("girl", 1): "Early in the session — warming up, just starting to get into it.",
+    ("girl", 2): "Warming into it now — building, the pressure is starting to rise.",
+    ("girl", 3): "Mid-session — getting serious, the pace is picking up.",
+    ("girl", 4): "Late in the session — pressure is high, she's getting close.",
+    ("girl", 5): "She's on the edge — one step away from orgasm.",
+    ("girl", 6): "This is the climax — she's about to have an orgasm and release.",
+    ("boy", 1): "Early in the session — warming up, just starting to get into it.",
+    ("boy", 2): "Warming into it now — building, the pressure is starting to rise.",
+    ("boy", 3): "Mid-session — getting serious, the pace is picking up.",
+    ("boy", 4): "Late in the session — pressure is high, he's getting close.",
+    ("boy", 5): "He's on the edge — one step away from cumming.",
+    ("boy", 6): "This is the climax — he's about to cum and release.",
 }
 
 
