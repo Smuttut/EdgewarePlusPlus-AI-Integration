@@ -420,10 +420,13 @@ class AIController:
         if self.settings.ai_dynamic_corruption:
             self._sync_dynamic_to_pack()
 
-        # Generate level config + caption for the starting level (async) — dynamic mode only
+        # Generate level config + caption for the starting level (async) — dynamic mode only.
+        # The caption thread waits on `level_applied` so its prompt reads the NEW
+        # level's active moods (set by the config thread), not the previous level's.
         if not self.pack_mode:
-            Thread(target=self._generate_level_config, args=(current,), daemon=True).start()
-            Thread(target=self._generate_level_caption, args=(current,), daemon=True).start()
+            level_applied = Event()
+            Thread(target=self._generate_level_config, args=(current, level_applied), daemon=True).start()
+            Thread(target=self._generate_level_caption, args=(current, level_applied), daemon=True).start()
 
         # ─── Sync methods for dynamic vs pack corruption ───
 
@@ -459,17 +462,23 @@ class AIController:
 
         # ─── Level config generation (one call per level) ----
 
-    def _generate_level_config(self, level: int) -> None:
+    def _generate_level_config(self, level: int, applied: "Event | None" = None) -> None:
         """Generate corruption config for a specific level via AI (one call per level).
-        Runs asynchronously — waits for main AI turn lock before calling API."""
+        Runs asynchronously — waits for main AI turn lock before calling API.
+        applied: set on EVERY exit path once the level's settings (including
+        active moods) are settled — the caption thread waits on it."""
         if self.pack_mode:
             # Pack mode: no per-level AI config calls — the pack's own
             # corruption.json settings are applied by the vanilla
             # apply_corruption_level. Marking the level configured so we never
             # call the API for it.
             self._configured_levels.add(level)
+            if applied is not None:
+                applied.set()
             return
         if level in self._configured_levels:
+            if applied is not None:
+                applied.set()
             return
 
         # Wait for main AI turn lock to release (up to 5 seconds)
@@ -585,16 +594,22 @@ class AIController:
             content = content.strip()
             config = json.loads(content)
 
-            # Apply config
+            # Apply config (sets the level's active moods) and signal the
+            # caption thread that it can read the new mood set.
             self._apply_level_config(level, config)
             self._configured_levels.add(level)
+            if applied is not None:
+                applied.set()
             logging.info(f"Level {level} config generated and applied by AI")
 
         except Exception as e:
             logging.warning(f"Level config generation failed for level {level}: {e}, using floor defaults")
-            # Fall back to floor defaults
+            # Fall back to floor defaults (moods stay as-is; still signal so
+            # the caption is never stranded behind a failed config call).
             self._apply_floor(level)
             self._configured_levels.add(level)
+            if applied is not None:
+                applied.set()
 
     def _apply_level_caption(self, level: int, caption: str) -> None:
         """Apply an AI level caption to the active moods.
@@ -616,8 +631,11 @@ class AIController:
                     mood.captions.append(caption)
             logging.info(f"Level {level} caption: {caption[:50]}")
 
-    def _generate_level_caption(self, level: int) -> None:
+    def _generate_level_caption(self, level: int, applied: "Event | None" = None) -> None:
         """Dedicated single-task AI call for the level caption.
+        applied: set by the config thread once the level's active moods are
+        applied — this thread waits on it (time-bounded) before building
+        the prompt, so 'The Current Scene' lists the NEW level's moods.
 
         Same proven pattern as the config call (small, one job, routed
         through the centralized session prompt) instead of a passenger
@@ -645,6 +663,13 @@ class AIController:
         api_url = self.settings.ai_api_url
         api_key = self.settings.ai_api_key
         model = self.settings.ai_model
+
+        # Wait for the config thread to apply this level's settings (including
+        # active moods) before building the prompt — the caption teases the
+        # CURRENT mood, which only exists after the config applies. Time-bounded
+        # so a stalled config call never strands the caption.
+        if applied is not None:
+            applied.wait(timeout=30)
 
         # Stale guard: if we've already moved past this level by the time the
         # call starts, the newer level's own call supersedes us.
@@ -1173,10 +1198,13 @@ class AIController:
             floor = self.corruption_floors[current]
             logging.info(f"━━━ CORRUPTION ADVANCED to Level {current}! (XP: {self.corruption_xp:.1f}/{threshold}) delay={self.settings.ai_turn_delay}ms")
 
-            # Apply floor settings and generate level config + caption async
+            # Apply floor settings and generate level config + caption async.
+            # Same event handshake as the startup spawn: the caption waits until
+            # the config thread has applied the level's active moods.
             self._apply_floor(current)
-            Thread(target=self._generate_level_config, args=(current,), daemon=True).start()
-            Thread(target=self._generate_level_caption, args=(current,), daemon=True).start()
+            level_applied = Event()
+            Thread(target=self._generate_level_config, args=(current, level_applied), daemon=True).start()
+            Thread(target=self._generate_level_caption, args=(current, level_applied), daemon=True).start()
 
             # Check next threshold
             threshold = get_xp_threshold(current, self.max_corruption_level,
