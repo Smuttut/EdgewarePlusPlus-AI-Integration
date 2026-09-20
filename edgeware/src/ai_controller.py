@@ -334,7 +334,7 @@ SHARED_CORE = """You are the AI controller for Edgeware++, a popup goon program.
 - Your words are spoken aloud by TTS and sometimes rendered as captions on screen. Write lines a real person would say out loud.
 
 ## Voice
-- Spoken language: short, punchy, direct. No paragraphs, no stage directions, no narration of your own thoughts.
+- Spoken aloud: no stage directions, no narration of your own thoughts.
 - Imperative, second person — talk to the user, command what they should do with their own body.
 - Explicit and raw. Direct terms for body parts and acts. No euphemisms, no clinical language, no holding back.
 - Never reuse phrasing. Every line is a fresh angle, a fresh structure, a fresh opening — vary your opening words every time.
@@ -1776,7 +1776,7 @@ class AIController:
         task_text = (
             f"## Task\n"
             f"{phase_instruction}\n"
-            f"Write ONE short, lewd teasing line for this moment (max 15 words).\n"
+            f"Write ONE lewd teasing line for this moment.\n"
             f"Speak TO the user about THEIR body, not yours.\n"
             f"Let your personality shape HOW you tease — be yourself.\n"
             f"Return ONLY a JSON object with a 'text' field."
@@ -1851,7 +1851,7 @@ class AIController:
             f"The user is spam-closing popups rapidly — they can't keep up. Tease them about being "
             f"overwhelmed, too slow, or outpaced by the popups. Pick a fresh angle each time; don't "
             f"just rephrase a chase metaphor.\n"
-            f"Write ONE short, lewd teasing line (max 15 words).\n"
+            f"Write ONE lewd teasing line.\n"
             f"Speak TO the user about THEIR body, not yours.\n"
             f"Let your personality shape HOW you tease — be yourself.\n"
             f"Return ONLY a JSON object with a 'text' field."
@@ -1908,7 +1908,7 @@ class AIController:
         task_text = (
             f"## Task\n"
             f"This is a periodic forced voice line while the user is going — push them a little "
-            f"harder than the last one. Write ONE short, lewd teasing line. "
+            f"harder than the last one. Write ONE lewd teasing line. "
             f"Vary the shape: a command, a question, an observation, or a jab — never the same "
             f"sentence structure twice.\n"
             f"Speak TO the user about THEIR body, not yours.\n"
@@ -1996,7 +1996,7 @@ class AIController:
         task_text = (
             f"## Task\n"
             f"Corruption level just advanced to {level}/{max_level}.\n"
-            f"Write ONE short, lewd teasing line (max 15 words) acknowledging the advance "
+            f"Write ONE lewd teasing line acknowledging the advance "
             f"and pushing the user harder.\n"
             f"Speak TO the user about THEIR body, not yours.\n"
             f"Let your personality shape HOW you tease — be yourself.\n"
