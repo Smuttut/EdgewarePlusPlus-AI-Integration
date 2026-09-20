@@ -807,7 +807,7 @@ class AIController:
         # Theme
         theme = config.get("theme", floor.get("theme", "Original"))
         logging.info(f"Level {level} theme: {theme}")
-        if self.settings.ai_theme_change and not self.settings.theme_ignore_config:
+        if self.settings.ai_theme_change:
             new_theme = THEMES.get(theme)
             if new_theme is not None and new_theme is not self.settings.theme:
                 self.settings.theme = new_theme
