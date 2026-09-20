@@ -598,10 +598,7 @@ class AIController:
                 result = json.loads(resp.read().decode("utf-8"))
 
             content = result["choices"][0]["message"]["content"].strip()
-            for marker in ["```json", "```JSON", "```"]:
-                content = content.replace(marker, "")
-            content = content.strip()
-            config = json.loads(content)
+            config = self._parse_json_content(content)
 
             # Apply config (sets the level's active moods) and signal the
             # caption thread that it can read the new mood set.
@@ -736,10 +733,7 @@ class AIController:
                 result = json.loads(resp.read().decode("utf-8"))
 
             content = result["choices"][0]["message"]["content"].strip()
-            for marker in ["```json", "```JSON", "```"]:
-                content = content.replace(marker, "")
-            content = content.strip()
-            config = json.loads(content)
+            config = self._parse_json_content(content, "caption")
 
             caption = str(config.get("caption", "")).strip()
             if not caption:
@@ -1867,7 +1861,7 @@ class AIController:
             with urllib.request.urlopen(req, timeout=8) as resp:
                 result = json.loads(resp.read().decode("utf-8"))
                 content = result["choices"][0]["message"]["content"]
-                parsed = json.loads(content)
+                parsed = self._parse_json_content(content)
                 line = parsed.get("text", fallback_line)
                 self._enqueue_tts(line)
                 logging.info(f"Burst {phase} TTS: {line}")
@@ -1932,7 +1926,7 @@ class AIController:
             with urllib.request.urlopen(req, timeout=8) as resp:
                 result = json.loads(resp.read().decode("utf-8"))
                 content = result["choices"][0]["message"]["content"]
-                parsed = json.loads(content)
+                parsed = self._parse_json_content(content)
                 line = parsed.get("text", fallback)
                 self._enqueue_tts(line)
                 logging.info(f"Spam close TTS: {line}")
@@ -1958,6 +1952,37 @@ class AIController:
             f"Return ONLY a JSON object with a 'text' field."
         )
         return self.build_session_prompt(task_text)
+
+    def _parse_json_content(self, content: str, text_key: str = "text") -> dict:
+        """Parse a model JSON payload leniently (always returns a dict).
+
+        Absorbs the shape slips that make naive json.loads + .get crash:
+        fenced code blocks, double-encoded objects (a quoted JSON object
+        decodes to a str), and bare strings. Non-JSON content that is not
+        empty is treated as the raw line (the model answered but dropped
+        the wrapper); only an empty payload raises json.JSONDecodeError,
+        so callers' failure paths still trigger on truly broken calls.
+        """
+        for marker in ("```json", "```JSON", "```"):
+            content = content.replace(marker, "")
+        content = content.strip()
+        try:
+            data = json.loads(content)
+        except json.JSONDecodeError:
+            # Shape slip: the model answered but dropped the JSON wrapper.
+            # Treat the whole content as the line (callers still get a dict).
+            if content:
+                data = {text_key: content}
+            else:
+                raise
+        if isinstance(data, str):
+            try:
+                data = json.loads(data)
+            except json.JSONDecodeError:
+                data = {text_key: data}
+        if not isinstance(data, dict):
+            data = {text_key: str(data)}
+        return data
 
     def _generate_forced_tts(self, prompt: str) -> None:
         """Make a lightweight text-only API call to generate a forced TTS line."""
@@ -1999,7 +2024,7 @@ class AIController:
                 result = json.loads(resp.read().decode("utf-8"))
 
             content = result["choices"][0]["message"]["content"].strip()
-            parsed = json.loads(content)
+            parsed = self._parse_json_content(content)
             line = parsed.get("text", "").strip()
 
             if line:
@@ -2073,7 +2098,7 @@ class AIController:
                 result = json.loads(resp.read().decode("utf-8"))
 
             content = result["choices"][0]["message"]["content"].strip()
-            parsed = json.loads(content)
+            parsed = self._parse_json_content(content)
             line = parsed.get("text", "").strip()
 
             if line:
@@ -2156,10 +2181,7 @@ class AIController:
                 result = json.loads(resp.read().decode("utf-8"))
 
             content = result["choices"][0]["message"]["content"].strip()
-            for marker in ["```json", "```JSON", "```"]:
-                content = content.replace(marker, "")
-            content = content.strip()
-            return json.loads(content)
+            return self._parse_json_content(content)
 
         except (urllib.error.URLError, json.JSONDecodeError, KeyError, IndexError, TimeoutError, OSError) as e:
             logging.warning(f"Vision query failed: {e}")
@@ -2203,10 +2225,7 @@ class AIController:
                 result = json.loads(resp.read().decode("utf-8"))
 
             content = result["choices"][0]["message"]["content"].strip()
-            for marker in ["```json", "```JSON", "```"]:
-                content = content.replace(marker, "")
-            content = content.strip()
-            return json.loads(content)
+            return self._parse_json_content(content)
 
         except (urllib.error.URLError, json.JSONDecodeError, KeyError, IndexError, TimeoutError, OSError) as e:
             logging.warning(f"Vision text query failed: {e}")
