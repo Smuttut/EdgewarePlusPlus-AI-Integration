@@ -31,6 +31,7 @@ from typing import Any
 import urllib.error
 import urllib.request
 from config.settings import Settings
+from config.themes import THEMES
 from pack import Pack
 from pack.data import CorruptionLevel, MoodSet
 from state import State
@@ -171,7 +172,7 @@ def generate_dynamic_corruption_floors(pre_analysis_cache: dict[str, Any], setti
             active_moods = mood_names[:num_active]
 
         # --- Theme ---
-        theme = "Original" if level <= mood_count // 2 + 1 else "Goth"
+        theme = "Original"
 
         # --- Burst settings available earlier ---
         buttonless = level >= total_levels * 0.7  # Last 30% of levels
@@ -538,6 +539,14 @@ class AIController:
             f"vidMod≥{floor.get('vidMod', 0)}, audioMod≥{floor.get('audioMod', 0)}, "
             f"delay≤{floor.get('delay_ms', 8000)}ms\n"
             f"Active moods for this level: {floor.get('active_moods', [])}{special_context}\n\n"
+            "Theme skins for the UI (the theme field sets the skin applied at level-up - pick ONE):\n"
+            "- Original: normal grey buttons and captions\n"
+            "- Dark: dark backgrounds with white text\n"
+            "- The One: black backgrounds with green text (from the movie 'The Matrix')\n"
+            "- Ransom: red backgrounds with yellow or white text (ransomware-attack vibe)\n"
+            "- Goth: black backgrounds with purple text (goth girls)\n"
+            "- Bimbo: pink backgrounds with a different shade of pink text (obviously bimbos)\n"
+            "Choose the skin that best fits this level's active mood - let the mood's vibe drive the pick; when none fit, return Original.\n\n"
             "Return ONLY a JSON object with these keys:\n"
             '  "popupMod": 0-100 (image popup chance)\n'
             '  "vidMod": 0-100 (video popup chance)\n'
@@ -553,7 +562,7 @@ class AIController:
             '  "buttonless": true/false\n'
             '  "timeoutPopups": true/false\n'
             '  "panicDisabled": true/false\n'
-            '  "theme": "Original" or "Goth"\n'
+            '  "theme": one of "Original" | "Dark" | "The One" | "Ransom" | "Goth" | "Bimbo"\n'
             '  "active_moods": ["mood1", "mood2"] (which moods to activate)\n'
             '  "speak": "A short teasing line about this level~"\n'
             "Make settings meet or exceed the floor minimums."
@@ -798,6 +807,11 @@ class AIController:
         # Theme
         theme = config.get("theme", floor.get("theme", "Original"))
         logging.info(f"Level {level} theme: {theme}")
+        if self.settings.ai_theme_change and not self.settings.theme_ignore_config:
+            new_theme = THEMES.get(theme)
+            if new_theme is not None and new_theme is not self.settings.theme:
+                self.settings.theme = new_theme
+                logging.info(f"Level {level}: UI theme set to {theme}")
 
         # Active moods — enforce single mood on early levels (structural guard)
         # On levels 1..mood_count, ONLY the floor's pre-ranked mood is allowed

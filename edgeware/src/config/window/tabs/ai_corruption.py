@@ -18,6 +18,7 @@
 import json
 import tkinter as tk
 from tkinter import (
+    Checkbutton,
     Entry,
     Frame,
     Label,
@@ -126,6 +127,13 @@ class AICorruptionTab(ScrollFrame):
         _make_int_entry(burst_section, "Burst duration (turns):", vars.ai_buttonless_burst_turns, hint="(default: 15, ~45s)", enabled_var=vars.ai_enabled)
         _make_int_entry(burst_section, "Max bursts per level:", vars.ai_buttonless_bursts_per_level, hint="(default: 1, -1 = unlimited)", enabled_var=vars.ai_enabled)
         _make_int_entry(burst_section, "Spam close window (seconds):", vars.ai_spam_close_window, hint="(default: 5, 5 closes to trigger)", enabled_var=vars.ai_enabled)
+
+        # --- Theme ---
+        theme_ui_section = ConfigSection(self.viewPort, "Theme")
+        theme_ui_section.pack()
+        theme_ui_checkbox = Checkbutton(theme_ui_section, text="Allow the AI to change the UI theme per level", variable=vars.ai_theme_change)
+        theme_ui_checkbox.pack(anchor="w")
+        set_enabled_when(theme_ui_checkbox, enabled=(vars.ai_enabled, True))
 
         # --- JSON Import/Export ---
         io_section = ConfigSection(self.viewPort, "Import / Export Corruption Config", "Save your corruption settings to a JSON file to share with others, or load a file to apply someone else's settings. A reset button restores all corruption settings to their defaults.")

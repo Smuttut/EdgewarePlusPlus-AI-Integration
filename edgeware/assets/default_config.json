@@ -104,6 +104,7 @@
   "repeatTime": 0,
   "aiEnabled": 0,
   "aiDynamicCorruption": 1,
+  "aiThemeChange": 1,
   "aiCorruptionMinLevels": 4,
   "aiCorruptionMaxLevels": 16,
   "aiCorruptionDelayStartMs": 8000,

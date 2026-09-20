@@ -216,6 +216,7 @@ CONFIG_ITEMS = {
     # AI Controller
     "ai_enabled": Item("aiEnabled", BOOLEAN, BooleanVar, bool),
     "ai_dynamic_corruption": Item("aiDynamicCorruption", BOOLEAN, BooleanVar, bool),
+    "ai_theme_change": Item("aiThemeChange", BOOLEAN, BooleanVar, bool),
     # AI Corruption Path Settings
     "ai_corruption_min_levels": Item("aiCorruptionMinLevels", NONNEGATIVE, IntVar, int),
     "ai_corruption_max_levels": Item("aiCorruptionMaxLevels", NONNEGATIVE, IntVar, int),
