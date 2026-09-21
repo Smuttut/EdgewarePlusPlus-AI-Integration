@@ -293,11 +293,9 @@ class BehaviorStats:
         return self.popups_left_open >= 5
 
 
-VISION_PRE_ANALYSIS_PROMPT = """Analyze this image and rate its sexual explicitness on a scale of 1-12:
-1-3: Casual / relaxed — clothed, subtle, everyday poses
-4-6: Teasing / suggestive — partial nudity, revealing clothes, playful poses
-7-9: Explicit / hot — full nudity, aroused expressions, active poses
-10-12: Intense / heavy — extreme poses, goon aesthetic, obscene, overwhelming
+VISION_PRE_ANALYSIS_PROMPT = """Analyze this image and rate its sexual explicitness on a 1-20 scale. Judge by what is shown, not by pose energy:
+{bands}
+Use the full 1-20 range — don't cluster in the middle of a band.
 
 This image belongs to the "{mood_name}" mood — the mood name hints at what this mood is about; look for that if you see it, but judge what you actually see.
 
@@ -321,12 +319,24 @@ DISTINCTION RULE: whatever makes this mood distinct from other moods must surviv
 
 BUILD DISAGREEMENT RULE: if individual descriptions disagree on build (one says chubby, others don't, or the build is obscured by a large bust or pose), the build is not confirmed — describe proportions explicitly (e.g. "large bust") instead of settling on a build label.
 
-Return ONLY a JSON object like: {{"theme": "<the explicit theme summary>"}}"""
+INTENSITY (mood-level): rate this mood's explicitness on a 1-20 scale. Judge by what is shown, not by pose energy:
+{bands}
+The samples are a random slice — judge the explicitness they establish as typical of the mood, not a single outlier (apply the GENERALIZATION RULE). If the mood name names an explicit trait the samples confirm, the intensity should reflect it. Use the full 1-20 range.
+
+Return ONLY a JSON object like: {{"theme": "<the explicit theme summary>", "intensity": N}}"""
 
 
-AI_INTENSITY_MAX = 12
+AI_INTENSITY_MAX = 20
 MEDIA_BONUS_MAX = 6  # media richness is a nudge, never outranks content
 
+# Shared 1-20 explicitness bands — injected into both vision prompts
+# (per-image pre-analysis + mood-theme synthesis) via {bands} so the
+# band wording can't drift between the two prompts.
+INTENSITY_BANDS = """1-4: SFW / clothed — everyday or modest clothing, nothing exposed, little or no sexual intent
+5-8: Suggestive — revealing or tight clothing, partial exposure, clearly meant to turn on, nothing explicit shown
+9-12: Nude / explicit — full nudity, visible genitals, clear sexual display
+13-16: Pornographic — active sexual positions or acts, strong arousal, explicit content
+17-20: Extreme — extreme positions or acts, strong or multiple fetishes, obscene, maximum goon"""
 
 def _media_bonus(caption_count: int, video_count: int, audio_count: int, media_impact: bool = True) -> int:
     """Score a mood's media richness with diminishing returns (bucketed videos,
@@ -2315,7 +2325,7 @@ class AIController:
                 descriptions = []
                 focuses = []
                 tags = []
-                pre_prompt = VISION_PRE_ANALYSIS_PROMPT.format(mood_name=mood_name)
+                pre_prompt = VISION_PRE_ANALYSIS_PROMPT.format(mood_name=mood_name, bands=INTENSITY_BANDS)
                 for img_path in sample_paths:
                     result = self._query_vision(img_path, pre_prompt)
                     if result:
@@ -2326,7 +2336,7 @@ class AIController:
                             focuses.append(focus)
                         tags.extend(result.get("tags", []))
 
-                avg_intensity = sum(intensities) // len(intensities) if intensities else 3
+                avg_intensity = max(intensities) if intensities else 3
                 description = " | ".join(descriptions) if descriptions else "Unknown"
                 mood_tags = list(set(tags))[:8]
 
@@ -2339,6 +2349,7 @@ class AIController:
                     theme_result = self._query_vision_text(
                         VISION_MOOD_THEME_PROMPT.format(
                             mood_name=mood_name,
+                            bands=INTENSITY_BANDS,
                             tags=", ".join(mood_tags) if mood_tags else "(none)",
                             descriptions=" | ".join(descriptions) if descriptions else "(none)",
                             focuses=" | ".join(focuses) if focuses else "(none)",
@@ -2347,27 +2358,33 @@ class AIController:
                     if theme_result and theme_result.get("theme", "").strip():
                         theme = theme_result["theme"].strip()
                         logging.info(f"Mood theme '{mood_name}': {theme}")
+                        # Mood-level rating from the synthesis (text-only, sees the
+                        # combined tags/descriptions). Prefer it over the per-image
+                        # ceiling; keep the ceiling if it returns no number.
+                        theme_intensity = theme_result.get("intensity")
+                        if isinstance(theme_intensity, int) and not isinstance(theme_intensity, bool):
+                            avg_intensity = max(1, min(AI_INTENSITY_MAX, theme_intensity))
 
                 final_intensity = max(
                     1, min(AI_INTENSITY_MAX + MEDIA_BONUS_MAX, avg_intensity + media_bonus)
                 )
             elif has_videos:
                 # Video-only mood: no vision, but videos are inherently more intense
-                avg_intensity = 5  # Baseline for video-only
+                avg_intensity = 9  # Baseline for video-only (nudity-level on the 1-20 scale)
                 description = "Video content"
                 mood_tags = []
                 theme = ""
-                # Video-only baseline 5: motion is inherently more intense than still images.
+                # Video-only baseline 9: motion implies action, so assume a nude-level mood.
                 final_intensity = max(
                     1, min(AI_INTENSITY_MAX + MEDIA_BONUS_MAX, avg_intensity + media_bonus)
                 )
             else:
                 # Audio-only mood: lower baseline, no visual content
-                avg_intensity = 3  # Lower baseline for audio-only
+                avg_intensity = 5  # Lower baseline for audio-only (suggestive-level on the 1-20 scale)
                 description = "Audio content"
                 mood_tags = []
                 theme = ""
-                # Audio-only baseline 3: no visual content to rate.
+                # Audio-only baseline 5: no visual content to rate — default to suggestive-level.
                 final_intensity = max(
                     1, min(AI_INTENSITY_MAX + MEDIA_BONUS_MAX, avg_intensity + media_bonus)
                 )
