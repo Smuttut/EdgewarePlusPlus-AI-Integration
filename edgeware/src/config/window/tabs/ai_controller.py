@@ -31,7 +31,7 @@ from tkinter import (
 import tkinter.ttk as ttk
 
 from config.vars import Vars
-from config.window.widgets.layout import ConfigRow, ConfigScale, ConfigSection, ConfigToggle, set_enabled_when
+from config.window.widgets.layout import ConfigMessage, ConfigRow, ConfigScale, ConfigSection, ConfigToggle, set_enabled_when
 from config.window.widgets.scroll_frame import ScrollFrame
 from config.window.widgets.tooltip import CreateToolTip
 
@@ -89,8 +89,8 @@ class AIControllerTab(ScrollFrame):
         Label(key_frame, text="API Key:").pack(side="left", padx=2)
         key_entry = Entry(key_frame, textvariable=vars.ai_api_key, width=30)
         key_entry.pack(side="left", padx=2)
-        Label(key_frame, text="(leave empty if not needed)").pack(side="left", padx=2)
         set_enabled_when(key_entry, enabled=(vars.ai_enabled, True))
+        ConfigMessage(connection_section, "(leave empty if not needed)").pack()
 
         # Model
         model_frame = Frame(connection_section)
@@ -98,8 +98,8 @@ class AIControllerTab(ScrollFrame):
         Label(model_frame, text="Model:").pack(side="left", padx=2)
         model_entry = Entry(model_frame, textvariable=vars.ai_model, width=30)
         model_entry.pack(side="left", padx=2)
-        Label(model_frame, text="(e.g. qwen3-8b, llama3, mistral)").pack(side="left", padx=2)
         set_enabled_when(model_entry, enabled=(vars.ai_enabled, True))
+        ConfigMessage(connection_section, "(e.g. qwen3-8b, llama3, mistral)").pack()
 
         # Behavior settings
         behavior_section = ConfigSection(self.viewPort, "Behavior", "Tune how the AI behaves.")
@@ -111,8 +111,8 @@ class AIControllerTab(ScrollFrame):
         Label(temp_frame, text="Temperature (0.0-2.0):").pack(side="left", padx=2)
         temp_entry = Entry(temp_frame, textvariable=vars.ai_temperature, width=8)
         temp_entry.pack(side="left", padx=2)
-        Label(temp_frame, text="(higher = more creative/random)").pack(side="left", padx=2)
         set_enabled_when(temp_entry, enabled=(vars.ai_enabled, True))
+        ConfigMessage(behavior_section, "(higher = more creative/random)").pack()
 
         # Vision Analysis section
         vision_section = ConfigSection(self.viewPort, "Vision Analysis", "Let the AI analyze images for mood classification. Requires a vision-capable model (e.g. qwen3, gemma4).")
@@ -136,26 +136,22 @@ class AIControllerTab(ScrollFrame):
         Label(samples_frame, text="Pre-analysis samples per mood:").pack(side="left", padx=2)
         samples_entry = Entry(samples_frame, textvariable=vars.ai_vision_samples, width=8)
         samples_entry.pack(side="left", padx=2)
-        Label(samples_frame, text="(analyze N sample images per mood at startup, default: 2)").pack(side="left", padx=2)
         set_enabled_when(samples_entry, enabled=(vars.ai_vision_pre_analysis, True))
+        ConfigMessage(vision_section, "(analyze N sample images per mood at startup, default: 2)").pack()
 
         # Mood theme analysis toggle
         theme_row = ConfigRow(vision_section)
         theme_row.pack()
         theme_toggle = ConfigToggle(theme_row, "Mood Theme Analysis", variable=vars.ai_vision_mood_themes)
         theme_toggle.grid(0, 0)
-        theme_hint = Frame(vision_section)
-        theme_hint.pack(fill="x", pady=2)
-        Label(theme_hint, text="(after pre-analysis, the AI writes a short \"theme\" for each mood and uses it in voice lines, captions, and forced view — e.g. teasing that you're jerking off to cartoons instead of real women)").pack(side="left", padx=2)
+        ConfigMessage(vision_section, "(after pre-analysis, the AI writes a short \"theme\" for each mood and uses it in voice lines, captions, and forced view — e.g. teasing that you're jerking off to cartoons instead of real women)").pack()
 
         # Media impact toggle
         media_row = ConfigRow(vision_section)
         media_row.pack()
         media_toggle = ConfigToggle(media_row, "Media impact on mood intensity", variable=vars.ai_vision_media_impact)
         media_toggle.grid(0, 0)
-        media_hint = Frame(vision_section)
-        media_hint.pack(fill="x", pady=2)
-        Label(media_hint, text="(video/audio/caption counts nudge a mood's classified intensity — off = the AI content classification is the sole driver)").pack(side="left", padx=2)
+        ConfigMessage(vision_section, "(video/audio/caption counts nudge a mood's classified intensity — off = the AI content classification is the sole driver)").pack()
 
         # Forced View section
         fv_section = ConfigSection(self.viewPort, "Forced View", "The AI picks a random image from the active mood, analyzes it with vision, and spawns an oversized popup (40-70% screen) with no close button. It speaks a teasing TTS line about the image. The popup auto-destroys after a set duration. Forces the user to admire a specific image~")
@@ -171,32 +167,32 @@ class AIControllerTab(ScrollFrame):
         Label(fv_freq_frame, text="Frequency (turns between forced views):").pack(side="left", padx=2)
         fv_freq_entry = Entry(fv_freq_frame, textvariable=vars.ai_forced_view_frequency, width=8)
         fv_freq_entry.pack(side="left", padx=2)
-        Label(fv_freq_frame, text="(default: 10)").pack(side="left", padx=2)
         set_enabled_when(fv_freq_entry, enabled=(vars.ai_forced_view_enabled, True))
+        ConfigMessage(fv_section, "(default: 10)").pack()
 
         fv_dur_frame = Frame(fv_section)
         fv_dur_frame.pack(fill="x", pady=2)
         Label(fv_dur_frame, text="Duration (seconds popup stays):").pack(side="left", padx=2)
         fv_dur_entry = Entry(fv_dur_frame, textvariable=vars.ai_forced_view_duration, width=8)
         fv_dur_entry.pack(side="left", padx=2)
-        Label(fv_dur_frame, text="(default: 30)").pack(side="left", padx=2)
         set_enabled_when(fv_dur_entry, enabled=(vars.ai_forced_view_enabled, True))
+        ConfigMessage(fv_section, "(default: 30)").pack()
 
         fv_min_frame = Frame(fv_section)
         fv_min_frame.pack(fill="x", pady=2)
         Label(fv_min_frame, text="Min size (% of screen):").pack(side="left", padx=2)
         fv_min_entry = Entry(fv_min_frame, textvariable=vars.ai_forced_view_min_size, width=8)
         fv_min_entry.pack(side="left", padx=2)
-        Label(fv_min_frame, text="(default: 40)").pack(side="left", padx=2)
         set_enabled_when(fv_min_entry, enabled=(vars.ai_forced_view_enabled, True))
+        ConfigMessage(fv_section, "(default: 40)").pack()
 
         fv_max_frame = Frame(fv_section)
         fv_max_frame.pack(fill="x", pady=2)
         Label(fv_max_frame, text="Max size (% of screen):").pack(side="left", padx=2)
         fv_max_entry = Entry(fv_max_frame, textvariable=vars.ai_forced_view_max_size, width=8)
         fv_max_entry.pack(side="left", padx=2)
-        Label(fv_max_frame, text="(default: 70)").pack(side="left", padx=2)
         set_enabled_when(fv_max_entry, enabled=(vars.ai_forced_view_enabled, True))
+        ConfigMessage(fv_section, "(default: 70)").pack()
 
         # Forced view min interval (time cap)
         fv_interval_frame = Frame(fv_section)
@@ -204,8 +200,8 @@ class AIControllerTab(ScrollFrame):
         Label(fv_interval_frame, text="Min interval (seconds):").pack(side="left", padx=2)
         fv_interval_entry = Entry(fv_interval_frame, textvariable=vars.ai_forced_view_min_interval, width=8)
         fv_interval_entry.pack(side="left", padx=2)
-        Label(fv_interval_frame, text="(default: 20, min seconds between forced view fires)").pack(side="left", padx=2)
         set_enabled_when(fv_interval_entry, enabled=(vars.ai_forced_view_enabled, True))
+        ConfigMessage(fv_section, "(default: 20, min seconds between forced view fires)").pack()
 
         # ── TTS section ──
         tts_section = ConfigSection(
@@ -691,8 +687,8 @@ class AIControllerTab(ScrollFrame):
         Label(pocket_file_frame, text="Custom voice file path (overrides above):").pack(side="left", padx=2)
         pocket_file_entry = Entry(pocket_file_frame, textvariable=vars.ai_pocket_tts_voice_file, width=40)
         pocket_file_entry.pack(side="left", padx=2)
-        Label(pocket_file_frame, text="(path to a .wav/.mp3 voice sample)").pack(side="left", padx=2)
         set_enabled_when(pocket_file_entry, enabled=[(vars.ai_tts_enabled, True), (vars.ai_pocket_tts_enabled, True)])
+        ConfigMessage(pocket_frame, "(path to a .wav/.mp3 voice sample)").pack()
 
         # TTS frequency
         tts_freq_frame = Frame(tts_section)
@@ -700,8 +696,8 @@ class AIControllerTab(ScrollFrame):
         Label(tts_freq_frame, text="Forced TTS frequency (turns):").pack(side="left", padx=2)
         tts_freq_entry = Entry(tts_freq_frame, textvariable=vars.ai_forced_tts_frequency, width=8)
         tts_freq_entry.pack(side="left", padx=2)
-        Label(tts_freq_frame, text="(default: 8, turns between forced TTS checks)").pack(side="left", padx=2)
         set_enabled_when(tts_freq_entry, enabled=(vars.ai_tts_enabled, True))
+        ConfigMessage(tts_section, "(default: 8, turns between forced TTS checks)").pack()
 
         # TTS min interval (time cap)
         tts_interval_frame = Frame(tts_section)
@@ -709,8 +705,8 @@ class AIControllerTab(ScrollFrame):
         Label(tts_interval_frame, text="Min interval (seconds):").pack(side="left", padx=2)
         tts_interval_entry = Entry(tts_interval_frame, textvariable=vars.ai_forced_tts_min_interval, width=8)
         tts_interval_entry.pack(side="left", padx=2)
-        Label(tts_interval_frame, text="(default: 15, min seconds between forced TTS fires)").pack(side="left", padx=2)
         set_enabled_when(tts_interval_entry, enabled=(vars.ai_tts_enabled, True))
+        ConfigMessage(tts_section, "(default: 15, min seconds between forced TTS fires)").pack()
 
         # Character Personality section
         char_section = ConfigSection(self.viewPort, "Character Personality", "Choose a character card to shape the AI's personality and tone. Character cards are SillyTavern-compatible (PNG or JSON). Cards are loaded from the characters directory: edgeware/data/characters")
