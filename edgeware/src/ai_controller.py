@@ -324,6 +324,31 @@ BUILD DISAGREEMENT RULE: if individual descriptions disagree on build (one says 
 Return ONLY a JSON object like: {{"theme": "<the explicit theme summary>"}}"""
 
 
+AI_INTENSITY_MAX = 12
+MEDIA_BONUS_MAX = 6  # media richness is a nudge, never outranks content
+
+
+def _media_bonus(caption_count: int, video_count: int, audio_count: int, media_impact: bool = True) -> int:
+    """Score a mood's media richness with diminishing returns (bucketed videos,
+    small audio/caption weights, sum capped at MEDIA_BONUS_MAX). media_impact
+    False (aiVisionMediaImpact toggle off) -> 0: the AI content classification
+    is the sole intensity driver. Hypnos are global overlays, not per-mood
+    content — excluded from scoring."""
+    if not media_impact:
+        return 0
+    if video_count == 0:
+        v = 0
+    elif video_count < 5:
+        v = 1
+    elif video_count < 10:
+        v = 2
+    elif video_count < 20:
+        v = 3
+    else:
+        v = 4
+    a = 0 if audio_count == 0 else (audio_count if audio_count < 3 else 3)
+    c = 0 if caption_count == 0 else (1 if caption_count < 10 else 2)
+    return min(v + a + c, MEDIA_BONUS_MAX)
 
 SHARED_CORE = """You are the AI controller for Edgeware++, a popup goon program. The user's screen is filling with popups of images and videos, and the user is masturbating to them. Your job is to make the user goon harder — comment on what is on screen, tease, push, and escalate as the corruption level climbs.
 
@@ -499,7 +524,7 @@ class AIController:
         if self.pre_analysis_cache:
             for mood_name, data in sorted(self.pre_analysis_cache.items(), key=lambda x: x[1].get("final_intensity", 6)):
                 mood_summary += (
-                    f"  - {mood_name}: intensity {data.get('final_intensity', 'N/A')}/12, "
+                    f"  - {mood_name}: intensity {data.get('final_intensity', 'N/A')}, "
                     f"{data.get('image_count', 0)} images, {data.get('video_count', 0)} videos, "
                     f"{data.get('audio_count', 0)} audio, {data.get('hypno_count', 0)} hypno, "
                     f"{data.get('caption_count', 0)} captions"
@@ -2257,11 +2282,12 @@ class AIController:
                 if mood_obj:
                     caption_count = len(mood_obj.captions)
 
-            # Scoring: captions (+1 each) < videos (+2 each) < hypnos (+3 each) < audio (+4 each)
-            media_bonus = min(
-                caption_count * 1 + video_count * 2 + hypno_count * 3 + audio_count * 4,
-                6  # Cap bonus at 6 to not overwhelm vision score
-            )
+            # Media richness -> intensity nudge (bucketed, capped at MEDIA_BONUS_MAX).
+# The aiVisionMediaImpact toggle disables the WHOLE bonus so the AI's
+# content classification alone drives mood ordering. Hypnos are global
+# overlays, not per-mood content — excluded from scoring.
+            media_impact = bool(getattr(self.settings, "ai_vision_media_impact", 1))
+            media_bonus = _media_bonus(caption_count, video_count, audio_count, media_impact)
 
             # Determine mood type for floor generation
             has_images = bool(mood_images)
@@ -2322,23 +2348,29 @@ class AIController:
                         theme = theme_result["theme"].strip()
                         logging.info(f"Mood theme '{mood_name}': {theme}")
 
-                # Video bonus: video-only or video+image moods get +2 intensity for motion/sound
-                video_intensity_bonus = 2 if has_videos else 0
-                final_intensity = max(1, min(12, avg_intensity + video_intensity_bonus + media_bonus))
+                final_intensity = max(
+                    1, min(AI_INTENSITY_MAX + MEDIA_BONUS_MAX, avg_intensity + media_bonus)
+                )
             elif has_videos:
                 # Video-only mood: no vision, but videos are inherently more intense
                 avg_intensity = 5  # Baseline for video-only
                 description = "Video content"
                 mood_tags = []
                 theme = ""
-                final_intensity = max(1, min(12, avg_intensity + 2 + media_bonus))  # +2 for motion/sound
+                # Video-only baseline 5: motion is inherently more intense than still images.
+                final_intensity = max(
+                    1, min(AI_INTENSITY_MAX + MEDIA_BONUS_MAX, avg_intensity + media_bonus)
+                )
             else:
                 # Audio-only mood: lower baseline, no visual content
                 avg_intensity = 3  # Lower baseline for audio-only
                 description = "Audio content"
                 mood_tags = []
                 theme = ""
-                final_intensity = max(1, min(12, avg_intensity + media_bonus))
+                # Audio-only baseline 3: no visual content to rate.
+                final_intensity = max(
+                    1, min(AI_INTENSITY_MAX + MEDIA_BONUS_MAX, avg_intensity + media_bonus)
+                )
 
             self.pre_analysis_cache[mood_name] = {
                 "description": description,

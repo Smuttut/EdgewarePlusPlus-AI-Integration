@@ -140,6 +140,7 @@
   "aiVisionPreAnalysis": 1,
   "aiVisionSamples": 2,
   "aiVisionMoodThemes": 1,
+  "aiVisionMediaImpact": 1,
   "aiForcedViewEnabled": 1,
   "aiForcedViewFrequency": 10,
   "aiForcedViewDuration": 30,

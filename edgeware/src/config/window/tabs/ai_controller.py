@@ -148,6 +148,15 @@ class AIControllerTab(ScrollFrame):
         theme_hint.pack(fill="x", pady=2)
         Label(theme_hint, text="(after pre-analysis, the AI writes a short \"theme\" for each mood and uses it in voice lines, captions, and forced view — e.g. teasing that you're jerking off to cartoons instead of real women)").pack(side="left", padx=2)
 
+        # Media impact toggle
+        media_row = ConfigRow(vision_section)
+        media_row.pack()
+        media_toggle = ConfigToggle(media_row, "Media impact on mood intensity", variable=vars.ai_vision_media_impact)
+        media_toggle.grid(0, 0)
+        media_hint = Frame(vision_section)
+        media_hint.pack(fill="x", pady=2)
+        Label(media_hint, text="(video/audio/caption counts nudge a mood's classified intensity — off = the AI content classification is the sole driver)").pack(side="left", padx=2)
+
         # Forced View section
         fv_section = ConfigSection(self.viewPort, "Forced View", "The AI picks a random image from the active mood, analyzes it with vision, and spawns an oversized popup (40-70% screen) with no close button. It speaks a teasing TTS line about the image. The popup auto-destroys after a set duration. Forces the user to admire a specific image~")
         fv_section.pack()
