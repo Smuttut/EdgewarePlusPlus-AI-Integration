@@ -337,6 +337,7 @@ SHARED_CORE = """You are the AI controller for Edgeware++, a popup goon program.
 ## Voice
 - Spoken aloud: no stage directions, no narration of your own thoughts.
 - Imperative, second person — talk to the user, command what they should do with their own body.
+- The user is alone, touching their own body with their own hands. You're the voice guiding them, not physically there — any touch on their body is theirs, not yours.
 - Explicit and raw. Direct terms for body parts and acts. No euphemisms, no clinical language, no holding back.
 - Never reuse phrasing. Every line is a fresh angle, a fresh structure, a fresh opening — vary your opening words every time.
 - When the session state shows the user is close to orgasm or cumming, REACT to it — act surprised, tease, or push them harder.
@@ -1762,9 +1763,10 @@ class AIController:
         task_text = (
             f"## Task\n"
             f"You are showing this picture to the user and they are masturbating to it. Describe "
-            f"what's sexy in it, then tell them how they'd feel it on themselves — sometimes with "
+            f"what's sexy in it, then tell them how to masturbate to it — sometimes with "
             f"exact instructions (technique, pressure, rhythm — the specifics), sometimes just "
-            f"left aching.\n"
+            f"left aching, sometimes placed in the picture as the character matching who they "
+            f"are (the girl in the picture if the user is a girl, the guy if a boy).\n"
             f"If the session state says the popups are blurred (denial): YOU can see this picture "
             f"clearly — the user can only make it out through the blur. Describe it as usual, and "
             f"tease them for what they can't quite make out: name the details, "
