@@ -932,6 +932,11 @@ class AIController:
         self._tts_playing = False
         self._tts_active_count = 0  # audio sources currently playing (worker + forced view)
         self._tts_active_lock = Lock()
+        # Single choke point: whoever holds this is the only audio source
+        # emitting. play_audio_file blocks for the full duration, so the
+        # lock is held for the whole play and the next caller (queue worker,
+        # forced view, burst) waits.
+        self._tts_playback_lock = Lock()
         self._tts_counter = 0
         self._tts_frequency = self.settings.ai_forced_tts_frequency or FORCED_TTS_FREQUENCY
         self._last_tts_time = 0.0
@@ -1395,13 +1400,17 @@ class AIController:
             time.sleep(self._TTS_GAP_SECONDS)
 
     def _play_tts_file(self, tmp_path: str) -> None:
-        """Play a generated MP3 and track it as an active audio source (overlap guard)."""
+        """Play a generated MP3; the playback lock guarantees one audio source at a time (queue worker, forced view, burst)."""
         from audio_playback import play_audio_file
 
+        # Mark busy first so _wait_tts_idle() sees us before we block on the lock.
         with self._tts_active_lock:
             self._tts_active_count += 1
         try:
-            play_audio_file(tmp_path, volume=self.settings.ai_tts_volume)
+            # Synthesis already ran in each caller's thread; only the actual
+            # emission is serialized here, so lines stay back-to-back.
+            with self._tts_playback_lock:
+                play_audio_file(tmp_path, volume=self.settings.ai_tts_volume)
         finally:
             with self._tts_active_lock:
                 self._tts_active_count -= 1
