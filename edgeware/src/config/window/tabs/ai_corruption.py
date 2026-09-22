@@ -68,7 +68,7 @@ class AICorruptionTab(ScrollFrame):
         _make_int_entry(delay_section, "Decay rate (%):", vars.ai_corruption_delay_decay, hint="(default: 35, lower = faster)", enabled_var=vars.ai_enabled)
 
         # --- Escalation Curves ---
-        esc_section = ConfigSection(self.viewPort, "Escalation Curves", "Controls popup/video/audio probability ranges. Start is the minimum chance at level 1, end is the maximum at the last level. Values interpolate linearly between start and end across levels.")
+        esc_section = ConfigSection(self.viewPort, "Escalation Curves", "Controls popup/video/audio/prompt/subliminal probability ranges. Start is the minimum chance at level 1, end is the maximum at the last level. Values interpolate linearly between start and end across levels. The end values also act as hard caps on what the AI can roll.")
         esc_section.pack()
 
         _make_int_entry(esc_section, "Popup start (%):", vars.ai_corruption_popup_start, hint="(default: 30)", enabled_var=vars.ai_enabled)
@@ -77,6 +77,10 @@ class AICorruptionTab(ScrollFrame):
         _make_int_entry(esc_section, "Video end (%):", vars.ai_corruption_vid_end, hint="(default: 80)", enabled_var=vars.ai_enabled)
         _make_int_entry(esc_section, "Audio start (%):", vars.ai_corruption_audio_start, hint="(default: 10)", enabled_var=vars.ai_enabled)
         _make_int_entry(esc_section, "Audio end (%):", vars.ai_corruption_audio_end, hint="(default: 100)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Prompt start (%):", vars.ai_corruption_prompt_start, hint="(default: 2)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Prompt end / cap (%):", vars.ai_corruption_prompt_end, hint="(default: 3)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Subliminal start (%):", vars.ai_corruption_subliminal_start, hint="(default: 0)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Subliminal end / cap (%):", vars.ai_corruption_subliminal_end, hint="(default: 0)", enabled_var=vars.ai_enabled)
 
         # --- Volume ---
         vol_section = ConfigSection(self.viewPort, "Volume Ranges", "Controls video/audio volume ranges across corruption levels.")
@@ -95,11 +99,13 @@ class AICorruptionTab(ScrollFrame):
         _make_int_entry(special_section, "Special start offset:", vars.ai_corruption_special_start_offset, hint="(default: 2, added to mood_count)", enabled_var=vars.ai_enabled)
 
         # --- Caps ---
-        caps_section = ConfigSection(self.viewPort, "Caps & Limits", "Maximum values for notification chance and moving chance across all levels.")
+        caps_section = ConfigSection(self.viewPort, "Caps & Limits", "Controls the notification and moving chance curves. Start is the value at level 1, cap is the maximum at the last level. Moving chance is also hard-capped at 10% by the engine.")
         caps_section.pack()
 
+        _make_int_entry(caps_section, "Notification start (%):", vars.ai_corruption_notification_start, hint="(default: 0)", enabled_var=vars.ai_enabled)
         _make_int_entry(caps_section, "Notification cap (%):", vars.ai_corruption_notification_cap, hint="(default: 50)", enabled_var=vars.ai_enabled)
-        _make_int_entry(caps_section, "Moving chance cap (%):", vars.ai_corruption_moving_cap, hint="(default: 10)", enabled_var=vars.ai_enabled)
+        _make_int_entry(caps_section, "Moving chance start (%):", vars.ai_corruption_moving_start, hint="(default: 0)", enabled_var=vars.ai_enabled)
+        _make_int_entry(caps_section, "Moving chance cap (%):", vars.ai_corruption_moving_cap, hint="(default: 10, engine hard cap: 10)", enabled_var=vars.ai_enabled)
 
         # --- XP System ---
         xp_section = ConfigSection(self.viewPort, "XP System", "Controls how much XP you earn per turn from simply existing, and how XP thresholds scale as you level up. Higher XP per turn = faster corruption progression. Escalation mode controls whether thresholds stay flat or grow exponentially. Growth factor (1-30) controls how steep the curve is — higher = harder to level up at late levels.")
@@ -169,7 +175,13 @@ class AICorruptionTab(ScrollFrame):
         "aiCorruptionDenialChance",
         "aiCorruptionHypnoChance",
         "aiCorruptionNormalHypnoCap",
+        "aiCorruptionPromptStart",
+        "aiCorruptionPromptEnd",
+        "aiCorruptionSubliminalStart",
+        "aiCorruptionSubliminalEnd",
+        "aiCorruptionNotificationStart",
         "aiCorruptionNotificationCap",
+        "aiCorruptionMovingStart",
         "aiCorruptionMovingCap",
         "aiCorruptionSpecialStartOffset",
         "aiXpTimePerTurn",
@@ -199,7 +211,13 @@ class AICorruptionTab(ScrollFrame):
         "aiCorruptionDenialChance": 50,
         "aiCorruptionHypnoChance": 50,
         "aiCorruptionNormalHypnoCap": 5,
+        "aiCorruptionPromptStart": 2,
+        "aiCorruptionPromptEnd": 3,
+        "aiCorruptionSubliminalStart": 0,
+        "aiCorruptionSubliminalEnd": 0,
+        "aiCorruptionNotificationStart": 0,
         "aiCorruptionNotificationCap": 50,
+        "aiCorruptionMovingStart": 0,
         "aiCorruptionMovingCap": 10,
         "aiCorruptionSpecialStartOffset": 2,
         "aiXpTimePerTurn": 50,
@@ -230,7 +248,13 @@ class AICorruptionTab(ScrollFrame):
         "aiCorruptionDenialChance": "ai_corruption_denial_chance",
         "aiCorruptionHypnoChance": "ai_corruption_hypno_chance",
         "aiCorruptionNormalHypnoCap": "ai_corruption_normal_hypno_cap",
+        "aiCorruptionPromptStart": "ai_corruption_prompt_start",
+        "aiCorruptionPromptEnd": "ai_corruption_prompt_end",
+        "aiCorruptionSubliminalStart": "ai_corruption_subliminal_start",
+        "aiCorruptionSubliminalEnd": "ai_corruption_subliminal_end",
+        "aiCorruptionNotificationStart": "ai_corruption_notification_start",
         "aiCorruptionNotificationCap": "ai_corruption_notification_cap",
+        "aiCorruptionMovingStart": "ai_corruption_moving_start",
         "aiCorruptionMovingCap": "ai_corruption_moving_cap",
         "aiCorruptionSpecialStartOffset": "ai_corruption_special_start_offset",
         "aiXpTimePerTurn": "ai_xp_time_per_turn",

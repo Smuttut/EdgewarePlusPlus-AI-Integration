@@ -73,15 +73,21 @@ def generate_dynamic_corruption_floors(pre_analysis_cache: dict[str, Any], setti
     normal_hypno_cap = getattr(settings, "ai_corruption_normal_hypno_cap", 5)
     notif_cap = getattr(settings, "ai_corruption_notification_cap", 50)
     moving_cap = getattr(settings, "ai_corruption_moving_cap", 10)
+    prompt_start = getattr(settings, "ai_corruption_prompt_start", 2)
+    prompt_end = getattr(settings, "ai_corruption_prompt_end", 3)
+    subliminal_start = getattr(settings, "ai_corruption_subliminal_start", 0)
+    subliminal_end = getattr(settings, "ai_corruption_subliminal_end", 0)
+    notif_start = getattr(settings, "ai_corruption_notification_start", 0)
+    moving_start = getattr(settings, "ai_corruption_moving_start", 0)
     special_start_offset = getattr(settings, "ai_corruption_special_start_offset", 2)
 
     if not pre_analysis_cache:
         # Fallback to minimal floors if no pre-analysis data
         return {
             1: {
-                "popupMod": popup_start, "vidMod": vid_start, "audioMod": audio_start, "promptMod": 2,
-                "capPopChance": 0, "denialChance": 0, "hypnoChance": 0, "notificationChance": 0,
-                "movingChance": 0,
+                "popupMod": popup_start, "vidMod": vid_start, "audioMod": audio_start, "promptMod": prompt_start,
+                "capPopChance": subliminal_start, "denialChance": 0, "hypnoChance": 0, "notificationChance": notif_start,
+                "movingChance": moving_start,
                 "videoVolume": vol_start, "audioVolume": vol_start, "delay_ms": delay_start,
                 "buttonless": False, "timeoutPopups": False, "panicDisabled": False,
                 "theme": "Original",
@@ -137,11 +143,12 @@ def generate_dynamic_corruption_floors(pre_analysis_cache: dict[str, Any], setti
         popup_mod = int(popup_start + progress * (popup_end - popup_start))
         vid_mod = int(vid_start + progress * (vid_end - vid_start))
         audio_mod = int(audio_start + progress * (audio_end - audio_start))
-        prompt_mod = 2 + (1 if progress > 0.7 else 0)
+        prompt_mod = int(prompt_start + progress * (prompt_end - prompt_start))
+        subliminal_mod = int(subliminal_start + progress * (subliminal_end - subliminal_start))
         denial_c = 0     # 0 for normal levels — only special levels activate denial
         hypno_c = normal_hypno_cap  # configurable cap for normal levels
-        notification_chance = int(progress * notif_cap)
-        moving_chance = int(progress * moving_cap)
+        notification_chance = int(notif_start + progress * (notif_cap - notif_start))
+        moving_chance = int(moving_start + progress * (moving_cap - moving_start))
         video_volume = int(vol_start + progress * (vol_end - vol_start))
         audio_volume = int(vol_start + progress * (vol_end - vol_start))
 
@@ -183,7 +190,7 @@ def generate_dynamic_corruption_floors(pre_analysis_cache: dict[str, Any], setti
             "vidMod": vid_mod,
             "audioMod": audio_mod,
             "promptMod": prompt_mod,
-            "capPopChance": 0,
+            "capPopChance": subliminal_mod,
             "denialChance": denial_c,
             "hypnoChance": hypno_c,
             "notificationChance": notification_chance,
@@ -480,7 +487,8 @@ class AIController:
                 "popupMod": floor.get("popupMod", 50),
                 "vidMod": floor.get("vidMod", 10),
                 "audioMod": floor.get("audioMod", 15),
-                "promptMod": floor.get("promptMod", 2),
+                "promptMod": floor.get("promptMod", 0),
+                "capPopChance": floor.get("capPopChance", 0),
                 "denialChance": floor.get("denialChance", 0),
                 "hypnoChance": floor.get("hypnoChance", 0),
                 "movingChance": floor.get("movingChance", 0),
@@ -573,6 +581,7 @@ class AIController:
             f"Mood intensity rankings (lowest to highest):\n{mood_summary}\n"
             f"Floor minimums for level {level}: popupMod≥{floor.get('popupMod', 0)}, "
             f"vidMod≥{floor.get('vidMod', 0)}, audioMod≥{floor.get('audioMod', 0)}, "
+            f"promptMod≥{floor.get('promptMod', 0)}, capPopChance≥{floor.get('capPopChance', 0)}, "
             f"delay≤{floor.get('delay_ms', 8000)}ms\n"
             f"Active moods for this level: {floor.get('active_moods', [])}{special_context}\n\n"
             "Theme skins for the UI (the theme field sets the skin applied at level-up - pick ONE):\n"
@@ -587,7 +596,8 @@ class AIController:
             '  "popupMod": 0-100 (image popup chance)\n'
             '  "vidMod": 0-100 (video popup chance)\n'
             '  "audioMod": 0-100 (audio play chance)\n'
-            '  "promptMod": 0-3 (prompt chance)\n'
+            f'  "promptMod": 0-{self.settings.ai_corruption_prompt_end} (prompt popup chance, percent)\n'
+            f'  "capPopChance": 0-{self.settings.ai_corruption_subliminal_end} (subliminal popup chance, percent)\n'
             '  "denialChance": 0-100\n'
             '  "hypnoChance": 0-100\n'
             '  "notificationChance": 0-100\n'
@@ -801,8 +811,8 @@ class AIController:
         self.settings.image_chance = max(config.get("popupMod", 0), floor.get("popupMod", 0))
         self.settings.video_chance = max(config.get("vidMod", 0), floor.get("vidMod", 0))
         self.settings.audio_chance = max(config.get("audioMod", 0), floor.get("audioMod", 0))
-        self.settings.prompt_chance = min(max(config.get("promptMod", 2), floor.get("promptMod", 0)), 3)
-        self.settings.subliminal_chance = config.get("capPopChance", floor.get("capPopChance", 0))
+        self.settings.prompt_chance = min(max(config.get("promptMod", floor.get("promptMod", 0)), floor.get("promptMod", 0)), self.settings.ai_corruption_prompt_end)
+        self.settings.subliminal_chance = min(max(config.get("capPopChance", floor.get("capPopChance", 0)), floor.get("capPopChance", 0)), self.settings.ai_corruption_subliminal_end)
         # Denial/hypno are EXACT per-level values keyed on special_type, not "AI can exceed"
         # floors — max() ratcheted a special level's 100% forward into the next level.
         # Setting directly from special_type allows lowering (denial→hypno/normal resets to 0).
