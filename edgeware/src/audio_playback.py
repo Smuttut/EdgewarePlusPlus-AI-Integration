@@ -55,12 +55,16 @@ def _ensure_bundled_dll_path() -> None:
         pass
 
 
-def play_audio_file(path: str, timeout: int = 60, volume: int = 100) -> bool:
+def play_audio_file(path: str, timeout: int = 600, volume: int = 100) -> bool:
     """Play an audio file and block until it finishes.
 
     Tries the bundled libmpv (Python ``mpv`` binding) first, then a system
     ``mpv`` executable. Returns ``True`` if the file was played, ``False`` if
     no playback path succeeded.
+
+    ``timeout`` bounds how long we wait for the file to finish. A timeout is
+    treated as played (the audio already reached the user) rather than retried
+    through the other backend — a retry would restart the audio from zero.
 
     ``volume`` is the playback level in percent (0-200; above 100 is
     amplification, which mpv supports without clipping).
@@ -75,7 +79,13 @@ def play_audio_file(path: str, timeout: int = 60, volume: int = 100) -> bool:
         player = mpv.MPV(vo="null", terminal=False, osc=False, volume=volume)
         try:
             player.play(str(path))
-            player.wait_for_playback(timeout=timeout)
+            try:
+                player.wait_for_playback(timeout=timeout)
+            except TimeoutError:
+                # The file was still playing when the cutoff hit. Treat it
+                # as played: falling through to the system-mpv fallback
+                # would replay the same audio from the start.
+                logging.warning("Audio playback timed out; treating as played")
         finally:
             try:
                 player.terminate()
@@ -93,7 +103,15 @@ def play_audio_file(path: str, timeout: int = 60, volume: int = 100) -> bool:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        proc.wait(timeout=timeout)
+        try:
+            proc.wait(timeout=timeout)
+        except TimeoutError:
+            # Popen.wait does not kill the child on timeout. Kill it, or it
+            # orphans and keeps playing under the next TTS lines.
+            proc.kill()
+            proc.wait()
+            logging.warning("System mpv playback timed out; player killed, treating as played")
+            return True
         logging.info("Audio played via system mpv")
         return True
     except Exception as e:
