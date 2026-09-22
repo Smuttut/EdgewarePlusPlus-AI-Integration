@@ -236,6 +236,7 @@ CONFIG_ITEMS = {
     "ai_corruption_normal_hypno_cap": Item("aiCorruptionNormalHypnoCap", PERCENTAGE, IntVar, int),
     "ai_corruption_notification_cap": Item("aiCorruptionNotificationCap", PERCENTAGE, IntVar, int),
     "ai_corruption_moving_cap": Item("aiCorruptionMovingCap", PERCENTAGE, IntVar, int),
+    "ai_corruption_moving_spam_cap": Item("aiCorruptionMovingSpamCap", PERCENTAGE, IntVar, int),
     "ai_corruption_prompt_start": Item("aiCorruptionPromptStart", PERCENTAGE, IntVar, int),
     "ai_corruption_prompt_end": Item("aiCorruptionPromptEnd", PERCENTAGE, IntVar, int),
     "ai_corruption_subliminal_start": Item("aiCorruptionSubliminalStart", PERCENTAGE, IntVar, int),

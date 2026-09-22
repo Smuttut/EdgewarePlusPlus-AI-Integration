@@ -99,13 +99,14 @@ class AICorruptionTab(ScrollFrame):
         _make_int_entry(special_section, "Special start offset:", vars.ai_corruption_special_start_offset, hint="(default: 2, added to mood_count)", enabled_var=vars.ai_enabled)
 
         # --- Caps ---
-        caps_section = ConfigSection(self.viewPort, "Caps & Limits", "Controls the notification and moving chance curves. Start is the value at level 1, cap is the maximum at the last level. Moving chance is also hard-capped at 10% by the engine.")
+        caps_section = ConfigSection(self.viewPort, "Caps & Limits", "Controls the notification and moving chance curves. Start is the value at level 1, cap is the maximum at the last level. Passive movement follows the start→cap curve; spam closes add a 5%-minimum movement bump capped by the spam cap.")
         caps_section.pack()
 
         _make_int_entry(caps_section, "Notification start (%):", vars.ai_corruption_notification_start, hint="(default: 0)", enabled_var=vars.ai_enabled)
         _make_int_entry(caps_section, "Notification cap (%):", vars.ai_corruption_notification_cap, hint="(default: 50)", enabled_var=vars.ai_enabled)
         _make_int_entry(caps_section, "Moving chance start (%):", vars.ai_corruption_moving_start, hint="(default: 0)", enabled_var=vars.ai_enabled)
-        _make_int_entry(caps_section, "Moving chance cap (%):", vars.ai_corruption_moving_cap, hint="(default: 10, engine hard cap: 10)", enabled_var=vars.ai_enabled)
+        _make_int_entry(caps_section, "Moving chance cap (%):", vars.ai_corruption_moving_cap, hint="(default: 10)", enabled_var=vars.ai_enabled)
+        _make_int_entry(caps_section, "Moving spam cap (%):", vars.ai_corruption_moving_spam_cap, hint="(default: 10)", enabled_var=vars.ai_enabled)
 
         # --- XP System ---
         xp_section = ConfigSection(self.viewPort, "XP System", "Controls how much XP you earn per turn from simply existing, and how XP thresholds scale as you level up. Higher XP per turn = faster corruption progression. Escalation mode controls whether thresholds stay flat or grow exponentially. Growth factor (1-30) controls how steep the curve is — higher = harder to level up at late levels.")
@@ -183,6 +184,7 @@ class AICorruptionTab(ScrollFrame):
         "aiCorruptionNotificationCap",
         "aiCorruptionMovingStart",
         "aiCorruptionMovingCap",
+        "aiCorruptionMovingSpamCap",
         "aiCorruptionSpecialStartOffset",
         "aiXpTimePerTurn",
         "aiXpEscalationMode",
@@ -219,6 +221,7 @@ class AICorruptionTab(ScrollFrame):
         "aiCorruptionNotificationCap": 50,
         "aiCorruptionMovingStart": 0,
         "aiCorruptionMovingCap": 10,
+        "aiCorruptionMovingSpamCap": 10,
         "aiCorruptionSpecialStartOffset": 2,
         "aiXpTimePerTurn": 50,
         "aiXpEscalationMode": "escalating",
@@ -256,6 +259,7 @@ class AICorruptionTab(ScrollFrame):
         "aiCorruptionNotificationCap": "ai_corruption_notification_cap",
         "aiCorruptionMovingStart": "ai_corruption_moving_start",
         "aiCorruptionMovingCap": "ai_corruption_moving_cap",
+        "aiCorruptionMovingSpamCap": "ai_corruption_moving_spam_cap",
         "aiCorruptionSpecialStartOffset": "ai_corruption_special_start_offset",
         "aiXpTimePerTurn": "ai_xp_time_per_turn",
         "aiXpEscalationMode": "ai_xp_escalation_mode",

@@ -601,7 +601,7 @@ class AIController:
             '  "denialChance": 0-100\n'
             '  "hypnoChance": 0-100\n'
             '  "notificationChance": 0-100\n'
-            '  "movingChance": 0-10\n'
+            f'  "movingChance": 0-{self.settings.ai_corruption_moving_cap} (popup moving chance, percent)\n'
             '  "videoVolume": 0-100\n'
             '  "audioVolume": 0-100\n'
             '  "delay_ms": 750-8000 (turn delay in ms)\n'
@@ -827,7 +827,7 @@ class AIController:
             self.settings.denial_chance = 0
             self.settings.hypno_chance = max(config.get("hypnoChance", 0), floor.get("hypnoChance", 0))
         self.settings.notification_chance = max(config.get("notificationChance", 0), floor.get("notificationChance", 0))
-        self.settings.moving_chance = min(max(config.get("movingChance", 0), floor.get("movingChance", 0)), 10)
+        self.settings.moving_chance = min(max(config.get("movingChance", 0), floor.get("movingChance", 0)), self.settings.ai_corruption_moving_cap)
         self.settings.video_volume = max(config.get("videoVolume", 40), floor.get("videoVolume", 40))
         self.settings.audio_volume = max(config.get("audioVolume", 40), floor.get("audioVolume", 40))
 
@@ -2609,7 +2609,7 @@ class AIController:
                 current_level = max(1, min(self.state.corruption_level, self.max_corruption_level))
                 floor = self.corruption_floors[current_level]
                 if self.settings.moving_chance < 5:
-                    self.settings.moving_chance = min(10, max(5, floor["movingChance"]))
+                    self.settings.moving_chance = min(self.settings.ai_corruption_moving_spam_cap, max(5, floor["movingChance"]))
                     logging.info(f"Spam closing detected → movingChance = {self.settings.moving_chance}%")
                     # TTS tease via AI prompt (async, non-blocking)
                     if self.settings.ai_tts_enabled and not self._moving_speaking:
@@ -2643,7 +2643,7 @@ class AIController:
                             self.settings.clickthrough_enabled = True
                             self.settings.timeout_enabled = True
                             self._burst_cooldown = 10  # 10 turn cooldown before next burst
-                        self.settings.moving_chance = min(10, max(5, floor["movingChance"]))
+                        self.settings.moving_chance = min(self.settings.ai_corruption_moving_spam_cap, max(5, floor["movingChance"]))
 
             # Forced View: auto-trigger based on frequency setting + time cap
             self._forced_view_turns_since_last += 1
