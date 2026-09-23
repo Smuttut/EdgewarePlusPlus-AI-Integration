@@ -1478,7 +1478,8 @@ class AIController:
                 clone_voice = getattr(self.settings, "ai_pocket_tts_clone_voice", "") or ""
                 voice_file = getattr(self.settings, "ai_pocket_tts_voice_file", "") or ""
                 voice_source = getattr(self.settings, "ai_pocket_tts_voice_source", "") or "builtin"
-                engine = get_engine(builtin_voice=builtin_voice, clone_voice=clone_voice, voice_file=voice_file, voice_source=voice_source)
+                cleanup_symbols = getattr(self.settings, "ai_tts_cleanup_symbols", "~")
+                engine = get_engine(builtin_voice=builtin_voice, clone_voice=clone_voice, voice_file=voice_file, voice_source=voice_source, cleanup_symbols=cleanup_symbols)
 
                 if engine.synthesize(text, tmp_path):
                     elapsed = time.time() - start

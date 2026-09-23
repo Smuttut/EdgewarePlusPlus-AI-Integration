@@ -603,18 +603,20 @@ class AIControllerTab(ScrollFrame):
             test_btn_p.configure(state="disabled", textvariable=test_btn_text)
             test_btn_text.set("Checking...")
 
-            # Check if model is downloaded (and actually present, not just a
-            # leftover repo folder from a failed download).
+            # Model missing? Auto-download kicks in during engine load (see
+            # PocketTTSEngine.ensure_loaded) — tell the user a big download is
+            # starting rather than dead-ending here.
             if PocketTTSEngine.model_status() != "ok":
                 from tkinter import messagebox
-                messagebox.showwarning(
+                messagebox.showinfo(
                     "Pocket-TTS",
-                    "Model not downloaded yet. Please download the model first "
-                    "(or re-download it if a previous attempt was incomplete).",
+                    "Model not downloaded yet — starting automatic download "
+                    "(~209 MB). The test will begin once it finishes.\n"
+                    "(If it stalls or fails, the Download Model button can "
+                    "retry it manually.)",
                 )
                 test_btn_p.configure(state="normal", textvariable=test_btn_text)
                 update_test_label()
-                return
 
             from pocket_tts_engine import get_engine
             from threading import Thread
@@ -623,6 +625,7 @@ class AIControllerTab(ScrollFrame):
                 builtin_voice=chosen_builtin,
                 clone_voice=chosen_clone,
                 voice_source=src,
+                cleanup_symbols=vars.ai_tts_cleanup_symbols.get(),
             )
 
             # Run download + load + synthesize + play all in a background thread
@@ -659,7 +662,19 @@ class AIControllerTab(ScrollFrame):
 
             def poll_test():
                 if not result["done"]:
-                    test_btn_text.set("Working… (download + synthesize)")
+                    # While the model auto-download is in flight, mirror its
+                    # progress on the button (same progress object the
+                    # Download button polls).
+                    prog = engine.download_progress
+                    if (
+                        prog is not None
+                        and not prog.done
+                        and not prog.error
+                        and prog.percent < 100
+                    ):
+                        test_btn_text.set(f"Downloading model… {prog.percent}%")
+                    else:
+                        test_btn_text.set("Working… (download + synthesize)")
                     pocket_frame.after(400, poll_test)
                     return
                 if not result["ok"] and result["error"]:

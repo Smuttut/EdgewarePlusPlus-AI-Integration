@@ -95,6 +95,7 @@ class PocketTTSEngine:
         clone_voice: str = "",
         voice_file: str = "",
         voice_source: str = "builtin",
+        cleanup_symbols: str = "~",
     ):
         self._lock = RLock()
         self.model = None
@@ -103,6 +104,9 @@ class PocketTTSEngine:
         self.clone_voice = clone_voice
         self.voice_file = voice_file
         self.voice_source = voice_source  # "builtin" or "clone"
+        # Comma-separated symbols to replace with a pause before synthesis
+        # (mirrors aiTtsCleanupSymbols; "" = no cleanup, "~" = legacy default).
+        self.cleanup_symbols = cleanup_symbols
         self._loaded = False
         self._active_voice_arg: str | None = None  # exact arg used for the current voice_state
         self._download_progress = DownloadProgress()
@@ -414,16 +418,30 @@ class PocketTTSEngine:
         Download model weights + tokenizer from the ungated repo in a background
         thread, straight into our data folder. progress_callback(percent, speed)
         is called on completion.
+
+        Idempotent: if a download is already in flight (another entry point
+        started it), this returns the existing progress instead of resetting it
+        — so the Download button, Test Voice, and the session-start path can all
+        safely call this and share one download.
         """
+        global _IN_PROGRESS_DOWNLOAD
+        if _IN_PROGRESS_DOWNLOAD is not None:
+            prog = _IN_PROGRESS_DOWNLOAD
+            if not prog.done and not prog.error:
+                logger.info("Pocket-TTS: Model download already in progress — reusing it")
+                self._download_progress = prog
+                return
         self._download_progress = DownloadProgress()
         progress = self._download_progress
 
         def _do_download():
+            global _IN_PROGRESS_DOWNLOAD
+            _IN_PROGRESS_DOWNLOAD = progress
             try:
                 start = time.time()
                 POCKET_MODEL_DIR.mkdir(parents=True, exist_ok=True)
 
-                # Model (the big one, ~219 MB) — drives the progress bar + watchdog.
+                # Model (the big one, ~209 MB) — drives the progress bar + watchdog.
                 if POCKET_MODEL_PATH.exists():
                     logger.info("Pocket-TTS: Model already present, skipping download")
                     progress.percent = 100
@@ -449,9 +467,36 @@ class PocketTTSEngine:
             except Exception as e:
                 progress.error = str(e)
                 logger.warning(f"Pocket-TTS download failed: {e}", exc_info=True)
+            finally:
+                if _IN_PROGRESS_DOWNLOAD is progress:
+                    _IN_PROGRESS_DOWNLOAD = None
 
         thread = Thread(target=_do_download, daemon=True)
         thread.start()
+
+    def _auto_download_model(self) -> str | None:
+        """Auto-download the model if missing and return its local path, or None.
+
+        Mirrors the voice auto-download: starts download_model() against the
+        ungated repo and waits for it to finish (up to 20 minutes; the built-in
+        stall watchdog caps real network hangs at 180 s of no data). Called
+        from ensure_loaded() so Test Voice / session start never dead-end on a
+        missing model.
+        """
+        logger.info("Pocket-TTS: Model missing — auto-downloading (~209 MB) from the ungated repo…")
+        self.download_model()
+        prog = self._download_progress
+        for _ in range(2400):  # max 20 min
+            if prog.done or prog.error:
+                break
+            time.sleep(0.5)
+        if prog.error:
+            logger.warning(f"Pocket-TTS: Model auto-download failed: {prog.error}")
+            return None
+        path = self.local_model_path()
+        if path:
+            logger.info(f"Pocket-TTS: Model auto-downloaded to {path}")
+        return path
 
     def download_voice(self, voice_name: str, progress_callback=None) -> DownloadProgress:
         """
@@ -625,13 +670,75 @@ class PocketTTSEngine:
                     except OSError:
                         pass
                 else:
-                    logger.warning(
-                        "Pocket-TTS: Model not found in data folder or HF cache — "
-                        "using library default (may silently fall back to the "
-                        "no-voice-cloning gated-repo variant). "
-                        "Use the Download Model button to fix."
-                    )
-                    self.model = TTSModel.load_model()
+                    # Model missing locally — auto-download from the ungated
+                    # repo (same path as the Download button), then load it.
+                    model_path = self._auto_download_model()
+                    if model_path:
+                        cfg_path = self._build_local_config(model_path)
+                        logger.info(f"Pocket-TTS: Loading model from {model_path}")
+                        self.model = TTSModel.load_model(config=cfg_path)
+                        try:
+                            os.unlink(cfg_path)
+                        except OSError:
+                            pass
+                    else:
+                        # Fall back to the library default (gated kyutai repo,
+                        # or its ungated no-voice-cloning variant). Log an
+                        # actionable hint when that fails — the usual causes
+                        # are a missing HF token or an unaccepted model gate.
+                        logger.warning(
+                            "Pocket-TTS: Model not found in data folder or HF cache and "
+                            "auto-download failed — using library default (may fall back "
+                            "to the gated kyutai/pocket-tts repo, which needs an HF token "
+                            "and an accepted model gate)."
+                        )
+                        try:
+                            self.model = TTSModel.load_model()
+                        except Exception as load_err:
+                            # Actionable token/gate diagnostics: hf:// fetches
+                            # from a gated repo without a valid (and accepted)
+                            # HF token raise GatedRepoError / 401/403 errors.
+                            hint = (
+                                "If the ungated repo (lunahr/pocket-tts-ungated) is "
+                                "reachable this usually means the gated fallback "
+                                "(kyutai/pocket-tts) was hit without an HF token: "
+                                "set HF_TOKEN (huggingface-cli login) and accept the "
+                                "model gate at https://huggingface.co/kyutai/pocket-tts. "
+                                "Alternatively download the model manually to "
+                                f"{POCKET_MODEL_DIR}/model.safetensors (209 MB) from "
+                                "https://huggingface.co/lunahr/pocket-tts-ungated/resolve/main/languages/english/model.safetensors"
+                            )
+                            try:
+                                from huggingface_hub.utils import (
+                                    GatedRepoError,
+                                    LocalEntryNotFoundError,
+                                )
+
+                                if isinstance(
+                                    load_err, (GatedRepoError, LocalEntryNotFoundError)
+                                ):
+                                    logger.warning(
+                                        "Pocket-TTS: HF access problem during gated-repo "
+                                        "fallback load: %s: %s — %s",
+                                        type(load_err).__name__,
+                                        load_err,
+                                        hint,
+                                    )
+                                else:
+                                    logger.warning(
+                                        "Pocket-TTS: Library-default (gated repo) load "
+                                        "failed: %s — %s",
+                                        load_err,
+                                        hint,
+                                    )
+                            except ImportError:
+                                logger.warning(
+                                    "Pocket-TTS: Library-default (gated repo) load "
+                                    "failed: %s — %s",
+                                    load_err,
+                                    hint,
+                                )
+                            raise
                 logger.info(
                     f"Pocket-TTS: Model loaded "
                     f"(voice_cloning={self.model.has_voice_cloning})"
@@ -741,7 +848,11 @@ class PocketTTSEngine:
             try:
                 import scipy.io
 
-                text = text.replace("~", ".")
+                # Apply the user-configured cleanup symbols (same behavior as
+                # the edge-TTS path). Blank = no cleanup; "~" = legacy default.
+                for sym in (s.strip() for s in (self.cleanup_symbols or "").split(",")):
+                    if sym:
+                        text = text.replace(sym, ".")
                 logger.info(f"Pocket-TTS: Synthesizing: '{text}'")
 
                 audio = self.model.generate_audio(self.voice_state, text)
@@ -771,6 +882,11 @@ class PocketTTSEngine:
 
 # Module-level singleton — one engine instance per Edgeware++ session
 _pocket_engine = None
+# In-flight model download tracker (shared across engine instances): the
+# download progress object for a download that has started but not finished.
+# Lets a second caller (Test Voice poller, ensure_loaded on the session path)
+# observe progress without resetting it, and makes download_model() idempotent.
+_IN_PROGRESS_DOWNLOAD = None
 
 
 def get_engine(
@@ -778,12 +894,13 @@ def get_engine(
     clone_voice: str = "",
     voice_file: str = "",
     voice_source: str = "builtin",
+    cleanup_symbols: str = "~",
 ) -> PocketTTSEngine:
     """Get or create the global Pocket-TTS engine."""
     global _pocket_engine
     if _pocket_engine is None:
         _pocket_engine = PocketTTSEngine(
-            builtin_voice, clone_voice, voice_file, voice_source
+            builtin_voice, clone_voice, voice_file, voice_source, cleanup_symbols
         )
     else:
         # Update voice refs if changed
@@ -791,6 +908,7 @@ def get_engine(
         _pocket_engine.clone_voice = clone_voice
         _pocket_engine.voice_file = voice_file
         _pocket_engine.voice_source = voice_source
+        _pocket_engine.cleanup_symbols = cleanup_symbols
     return _pocket_engine
 
 
