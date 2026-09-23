@@ -708,6 +708,15 @@ class AIControllerTab(ScrollFrame):
         set_enabled_when(tts_interval_entry, enabled=(vars.ai_tts_enabled, True))
         ConfigMessage(tts_section, "(default: 15, min seconds between forced TTS fires)").pack()
 
+        # TTS cleanup symbols (which characters to scrub from spoken text)
+        tts_cleanup_frame = Frame(tts_section)
+        tts_cleanup_frame.pack(fill="x", pady=2)
+        Label(tts_cleanup_frame, text="TTS cleanup symbols (comma-separated):").pack(side="left", padx=2)
+        tts_cleanup_entry = Entry(tts_cleanup_frame, textvariable=vars.ai_tts_cleanup_symbols, width=24)
+        tts_cleanup_entry.pack(side="left", padx=2)
+        set_enabled_when(tts_cleanup_entry, enabled=(vars.ai_tts_enabled, True))
+        ConfigMessage(tts_section, "(default: ~) Comma-separated symbols to replace with a pause before TTS. Blank = no cleanup. e.g. ~,*").pack()
+
         # Character Personality section
         char_section = ConfigSection(self.viewPort, "Character Personality", "Choose a character card to shape the AI's personality and tone. Character cards are SillyTavern-compatible (PNG or JSON). Cards are loaded from the characters directory: edgeware/data/characters")
         char_section.pack()

@@ -278,6 +278,7 @@ CONFIG_ITEMS = {
     "ai_edge_tts_enabled": Item("aiEdgeTtsEnabled", BOOLEAN, BooleanVar, bool),
     "ai_pocket_tts_enabled": Item("aiPocketTtsEnabled", BOOLEAN, BooleanVar, bool),
     "ai_tts_voice": Item("aiTtsVoice", STRING, StringVar, str),
+    "ai_tts_cleanup_symbols": Item("aiTtsCleanupSymbols", STRING, StringVar, str),
     "ai_pocket_tts_builtin_voice": Item("aiPocketTtsBuiltinVoice", STRING, StringVar, str),
     "ai_pocket_tts_clone_voice": Item("aiPocketTtsCloneVoice", STRING, StringVar, str),
     "ai_pocket_tts_voice_source": Item("aiPocketTtsVoiceSource", STRING, StringVar, str),

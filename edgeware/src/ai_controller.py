@@ -1435,6 +1435,21 @@ class AIController:
                 return
             time.sleep(0.1)
 
+    def _clean_tts_symbols(self, text: str) -> str:
+        """Replace user-configured symbols with a pause (period) before TTS synthesis.
+
+        `aiTtsCleanupSymbols` is a comma-separated list (default '~'). The comma is
+        the delimiter and is never itself a cleanup target. Blank field = no cleanup.
+        Multi-character tokens work literally.
+        """
+        raw = getattr(self.settings, "ai_tts_cleanup_symbols", None)
+        if raw is None:  # setting missing (pre-migration config) -> default tilde
+            raw = "~"
+        for sym in (s.strip() for s in raw.split(",")):
+            if sym:
+                text = text.replace(sym, ".")
+        return text
+
     def _speak_tts_sync(self, text: str) -> None:
         """Speak text using the selected TTS engine (sync, blocking within the TTS thread)."""
         import os
@@ -1443,7 +1458,7 @@ class AIController:
         fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
         os.close(fd)
 
-        text = text.replace("~", ".")
+        text = self._clean_tts_symbols(text)
 
         # Determine which engine to use — NO fallback, whichever is enabled is the one
         use_pocket = self.settings.ai_pocket_tts_enabled
@@ -2498,7 +2513,7 @@ class AIController:
                 import tempfile
                 import edge_tts  # lazy: optional dep — a missing package shouldn't kill TTS
                 voice = getattr(self.settings, "ai_tts_voice", None) or "en-US-AvaMultilingualNeural"
-                text = comment.replace("~", ".")
+                text = self._clean_tts_symbols(comment)
                 fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
                 os.close(fd)
                 loop = asyncio.new_event_loop()
@@ -2511,7 +2526,7 @@ class AIController:
                     voice_file = getattr(self.settings, "ai_pocket_tts_voice_file", "") or ""
                     voice_source = getattr(self.settings, "ai_pocket_tts_voice_source", "") or "builtin"
                     engine = get_engine(builtin_voice=builtin_voice, clone_voice=clone_voice, voice_file=voice_file, voice_source=voice_source)
-                    if not engine.synthesize(comment, tmp_path):
+                    if not engine.synthesize(text, tmp_path):
                         # Fall back to edge-tts
                         communicate = edge_tts.Communicate(text, voice)
                         loop.run_until_complete(communicate.save(tmp_path))

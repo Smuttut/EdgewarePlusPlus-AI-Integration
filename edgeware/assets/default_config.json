@@ -161,6 +161,7 @@
   "aiEdgeTtsEnabled": 1,
   "aiCumOverrideEnabled": 1,
   "aiTtsVoice": "en-US-AvaMultilingualNeural",
+  "aiTtsCleanupSymbols": "~",
   "aiCorruptionBar": 1,
   "aiCharacterCard": "default",
   "aiUserDescription": "",
