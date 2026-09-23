@@ -725,7 +725,7 @@ class AIControllerTab(ScrollFrame):
         card_descriptions = {"default": "Default AI controller — playful, teasing, direct"}
         for c in cards:
             card_names.append(c.name)
-            card_descriptions[c.name] = c.description[:80] + ("..." if len(c.description) > 80 else "") if c.description else c.name
+            card_descriptions[c.name] = c.description if c.description else c.name
 
         # Create a StringVar-backed dropdown for character selection
         from tkinter import OptionMenu
@@ -743,17 +743,35 @@ class AIControllerTab(ScrollFrame):
             vars.ai_character_card.set(char_var.get())
         char_var.trace_add("write", sync_char_card)
 
-        # Card preview label
+        # Card preview — read-only scrollable text box, so long descriptions show in full
         char_preview_frame = Frame(char_section)
         char_preview_frame.pack(fill="x", pady=2)
-        char_preview_label = Label(char_preview_frame, text=card_descriptions.get(char_var.get(), ""), fg="gray", wraplength=600)
-        char_preview_label.pack(side="left", padx=2)
+        char_preview_text = Text(char_preview_frame, height=6, width=60, wrap="word", relief="solid", borderwidth=1)
+        char_preview_vsb = ttk.Scrollbar(char_preview_frame, orient="vertical", command=char_preview_text.yview)
+        char_preview_text.configure(yscrollcommand=char_preview_vsb.set)
+        char_preview_vsb.pack(side="right", fill="y")
+        char_preview_text.pack(side="left", fill="both", expand=True)
+        set_enabled_when(char_preview_frame, enabled=(vars.ai_enabled, True))
+
+        def _set_char_preview(desc: str) -> None:
+            char_preview_text.configure(state="normal")
+            char_preview_text.delete("1.0", "end")
+            char_preview_text.insert("1.0", desc)
+            char_preview_text.see("1.0")
+            char_preview_text.configure(state="disabled")
+
+        # Keep the preview read-only even when the AI-enabled toggle flips state to normal.
+        # Traces fire newest-first, so re-lock on the next idle tick to beat set_enabled_when's state setter.
+        def _keep_preview_readonly(*_: object) -> None:
+            char_preview_frame.winfo_toplevel().after(0, lambda: char_preview_text.configure(state="disabled"))
+        vars.ai_enabled.trace_add("write", _keep_preview_readonly)
+
+        _set_char_preview(card_descriptions.get(char_var.get(), ""))
 
         # Update preview on card change
         def update_char_preview(*_: object) -> None:
             name = char_var.get()
-            desc = card_descriptions.get(name, "")
-            char_preview_label.configure(text=desc)
+            _set_char_preview(card_descriptions.get(name, ""))
         char_var.trace_add("write", update_char_preview)
 
         # Custom Prompt Injection (free-form text, injected into every AI prompt)
