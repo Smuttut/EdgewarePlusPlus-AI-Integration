@@ -291,8 +291,8 @@ CONFIG_ITEMS = {
     "ai_user_description": Item("aiUserDescription", STRING, StringVar, str),
     # AI User Descriptors (for TTS prompt personalization)
     "user_sex": Item("userSex", Schema(Union("not_set", "boy", "girl")), StringVar, str),
-    "user_cock_size": Item("userCockSize", Schema(Union("not_set", "none", "small", "medium", "large", "huge")), StringVar, str),
-    "user_testicle_size": Item("userTesticleSize", Schema(Union("not_set", "none", "small", "medium", "large", "huge")), StringVar, str),
+    "user_cock_size": Item("userCockSize", Schema(Union("not_set", "none", "small", "solid", "medium", "large", "huge")), StringVar, str),
+    "user_testicle_size": Item("userTesticleSize", Schema(Union("not_set", "none", "small", "modest", "medium", "large", "huge")), StringVar, str),
     "user_pussy": Item("userPussy", Schema(Union("not_set", "none", "tight", "loose", "gaping")), StringVar, str),
     "user_breast_size": Item("userBreastSize", Schema(Union("not_set", "none", "small", "perky", "large", "massive")), StringVar, str),
     "user_nicknames": Item("userNicknames", STRING, StringVar, str),

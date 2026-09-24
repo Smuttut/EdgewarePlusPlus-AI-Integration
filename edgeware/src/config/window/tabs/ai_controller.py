@@ -823,8 +823,8 @@ class AIControllerTab(ScrollFrame):
         desc_row.pack()
 
         sex_options = ["not_set", "boy", "girl"]
-        cock_options = ["not_set", "none", "small", "medium", "large", "huge"]
-        testicle_options = ["not_set", "none", "small", "medium", "large", "huge"]
+        cock_options = ["not_set", "none", "small", "solid", "large", "huge"]
+        testicle_options = ["not_set", "none", "small", "modest", "large", "huge"]
         pussy_options = ["not_set", "none", "tight", "loose", "gaping"]
         breast_options = ["not_set", "none", "small", "perky", "large", "massive"]
 

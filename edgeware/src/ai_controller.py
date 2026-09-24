@@ -1612,9 +1612,9 @@ class AIController:
         if sex == "girl":
             defaults = {"pussy": "tight", "cock": "none", "testicles": "none", "breasts": "none"}
         elif sex == "boy":
-            defaults = {"pussy": "none", "cock": "medium", "testicles": "medium", "breasts": "none"}
+            defaults = {"pussy": "none", "cock": "solid", "testicles": "modest", "breasts": "none"}
         else:  # sex never picked — neutral, fabricates nothing
-            defaults = {"pussy": "none", "cock": "medium", "testicles": "medium", "breasts": "none"}
+            defaults = {"pussy": "none", "cock": "solid", "testicles": "modest", "breasts": "none"}
         for field, value in list(values.items()):
             if value == "not_set":
                 values[field] = defaults[field]
