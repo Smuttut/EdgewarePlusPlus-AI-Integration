@@ -302,10 +302,19 @@ class PocketTTSEngine:
         cfg.setdefault("flow_lm", {})
         cfg["flow_lm"].setdefault("lookup_table", {})
         local_tokenizer = PocketTTSEngine.ensure_local_tokenizer()
-        cfg["flow_lm"]["lookup_table"]["tokenizer_path"] = (
+        lt = cfg["flow_lm"]["lookup_table"]
+        lt["tokenizer_path"] = (
             local_tokenizer
             or f"hf://{_REPO_ID}/{_TOKENIZER_FILE}"
         )
+        # 3.2.0's stock config defaults the tokenizer kind to "tokenizers"
+        # (expects a tokenizer.json), but the mirror only ships the
+        # sentencepiece .model binary — reading it as JSON fails with
+        # "stream did not contain valid UTF-8". A .model file must always be
+        # read with the sentencepiece backend (no-op on 2.1.0, where the
+        # field already says "sentencepiece").
+        if str(lt["tokenizer_path"]).split("@")[0].endswith(".model"):
+            lt["tokenizer"] = "sentencepiece"
 
         fd, tmp = tempfile.mkstemp(prefix="pocket_cfg_", suffix=".yaml")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
