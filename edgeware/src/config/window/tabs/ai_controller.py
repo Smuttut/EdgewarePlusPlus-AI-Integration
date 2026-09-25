@@ -737,7 +737,7 @@ class AIControllerTab(ScrollFrame):
         char_section.pack()
 
         # Character card selector
-        from character_cards import scan_character_directory
+        from character_cards import scan_character_directory, default_card
 
         char_dir = Data.CHARACTERS
         if not char_dir.is_dir():
@@ -746,7 +746,9 @@ class AIControllerTab(ScrollFrame):
         # Build card list for dropdown
         cards = scan_character_directory(char_dir)
         card_names = ["default"]
-        card_descriptions = {"default": "Default AI controller — playful, teasing, direct"}
+        # Pull the "default" row live from default_card() so it never drifts
+        # from the actual card (was a hardcoded label that went stale).
+        card_descriptions = {"default": default_card().description}
         for c in cards:
             card_names.append(c.name)
             card_descriptions[c.name] = c.description if c.description else c.name
