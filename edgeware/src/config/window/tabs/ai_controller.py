@@ -800,6 +800,72 @@ class AIControllerTab(ScrollFrame):
             _set_char_preview(card_descriptions.get(name, ""))
         char_var.trace_add("write", update_char_preview)
 
+        # Experience Card section — shapes HOW the session plays out (voice, tier arc, task wording)
+        exp_section = ConfigSection(self.viewPort, "Experience Card", "Choose an experience card to shape HOW the session plays out: the narrator's voice, the tier arc, and the wording of every AI line. Cards are JSON files in edgeware/data/experiences — add your own and pick it here.")
+        exp_section.pack()
+
+        # Experience card selector (same pattern as the character card above)
+        from experience_cards import scan_experience_directory, default_experience
+
+        exp_dir = Data.EXPERIENCES
+        if not exp_dir.is_dir():
+            exp_dir.mkdir(parents=True, exist_ok=True)
+
+        # Build card list for dropdown
+        exp_cards = scan_experience_directory(exp_dir)
+        exp_names = ["default"]
+        # Pull the "default" row live from default_experience() so it never drifts.
+        exp_descriptions = {"default": default_experience().description}
+        for c in exp_cards:
+            exp_names.append(c.name)
+            exp_descriptions[c.name] = c.description if c.description else c.name
+
+        # Create a StringVar-backed dropdown for experience card selection
+        exp_var = StringVar(value=vars.ai_experience_card.get() if vars.ai_experience_card.get() in exp_names else "default")
+        exp_dropdown_frame = Frame(exp_section)
+        exp_dropdown_frame.pack(fill="x", pady=2)
+        Label(exp_dropdown_frame, text="Experience Card:").pack(side="left", padx=2)
+        exp_dropdown = OptionMenu(exp_dropdown_frame, exp_var, *exp_names)
+        exp_dropdown.configure(width=25)
+        exp_dropdown.pack(side="left", padx=2)
+        set_enabled_when(exp_dropdown, enabled=(vars.ai_enabled, True))
+
+        # Sync dropdown back to vars
+        def sync_exp_card(*_: object) -> None:
+            vars.ai_experience_card.set(exp_var.get())
+        exp_var.trace_add("write", sync_exp_card)
+
+        # Card preview — read-only scrollable text box, so long descriptions show in full
+        exp_preview_frame = Frame(exp_section)
+        exp_preview_frame.pack(fill="x", pady=2)
+        exp_preview_text = Text(exp_preview_frame, height=6, width=60, wrap="word", relief="solid", borderwidth=1)
+        exp_preview_vsb = ttk.Scrollbar(exp_preview_frame, orient="vertical", command=exp_preview_text.yview)
+        exp_preview_text.configure(yscrollcommand=exp_preview_vsb.set)
+        exp_preview_vsb.pack(side="right", fill="y")
+        exp_preview_text.pack(side="left", fill="both", expand=True)
+        set_enabled_when(exp_preview_frame, enabled=(vars.ai_enabled, True))
+
+        def _set_exp_preview(desc: str) -> None:
+            exp_preview_text.configure(state="normal")
+            exp_preview_text.delete("1.0", "end")
+            exp_preview_text.insert("1.0", desc)
+            exp_preview_text.see("1.0")
+            exp_preview_text.configure(state="disabled")
+
+        # Keep the preview read-only even when the AI-enabled toggle flips state to normal.
+        # Traces fire newest-first, so re-lock on the next idle tick to beat set_enabled_when's state setter.
+        def _keep_exp_preview_readonly(*_: object) -> None:
+            exp_preview_frame.winfo_toplevel().after(0, lambda: exp_preview_text.configure(state="disabled"))
+        vars.ai_enabled.trace_add("write", _keep_exp_preview_readonly)
+
+        _set_exp_preview(exp_descriptions.get(exp_var.get(), ""))
+
+        # Update preview on card change
+        def update_exp_preview(*_: object) -> None:
+            name = exp_var.get()
+            _set_exp_preview(exp_descriptions.get(name, ""))
+        exp_var.trace_add("write", update_exp_preview)
+
         # Custom Prompt Injection (free-form text, injected into every AI prompt)
         inject_section = ConfigSection(self.viewPort, "Custom Prompt Injection", "Free-form text injected verbatim into every AI prompt. Use it for anything — describe yourself (name, personality, preferences) or shape how you want the session to go. Leave blank if you don't need it.")
         inject_section.pack()
