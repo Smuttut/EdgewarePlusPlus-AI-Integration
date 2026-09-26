@@ -77,6 +77,7 @@ class Data:
     PRESETS = ROOT / "presets"
     BLACKLIST = ROOT / "blacklist"
     CHARACTERS = ROOT / "characters"
+    EXPERIENCES = ROOT / "experiences"
 
     # Files
     CONFIG = ROOT / "config.json"

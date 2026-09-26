@@ -164,6 +164,7 @@
   "aiTtsCleanupSymbols": "~",
   "aiCorruptionBar": 1,
   "aiCharacterCard": "default",
+  "aiExperienceCard": "default",
   "aiUserDescription": "",
   "userSex": "not_set",
   "userCockSize": "not_set",

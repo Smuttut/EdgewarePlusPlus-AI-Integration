@@ -288,6 +288,7 @@ CONFIG_ITEMS = {
     "ai_corruption_bar": Item("aiCorruptionBar", BOOLEAN, BooleanVar, bool),
     # AI Character Cards & Session
     "ai_character_card": Item("aiCharacterCard", STRING, StringVar, str),
+    "ai_experience_card": Item("aiExperienceCard", STRING, StringVar, str),
     "ai_user_description": Item("aiUserDescription", STRING, StringVar, str),
     # AI User Descriptors (for TTS prompt personalization)
     "user_sex": Item("userSex", Schema(Union("not_set", "boy", "girl")), StringVar, str),

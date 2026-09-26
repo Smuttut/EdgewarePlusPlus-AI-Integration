@@ -733,22 +733,8 @@ class AIController:
         # on top of the popups. No example lines — shape description only.
         # The mood reference is content (tease about what's shown), not a
         # structural rule, so the character's voice leads.
-        task_text = (
-            f"## Task\n"
-            f"Level just advanced to {level}/{self.max_corruption_level}.\n"
-            f"Write ONE short caption that renders on top of the popups. It is a small "
-            f"teasing line, not a full instruction — the character muttering a pointed "
-            f"comment to the user about what they are about to watch.\n"
-            f"Let the character's own personality shine — this is the character's voice, "
-            f"not a template.\n"
-            f"Include a small teasing line ABOUT THE CURRENT MOOD (from 'The Current Scene'): "
-            f"reference what the popups show — the subject, the style, the fetish — "
-            f"specifically, not generically.\n"
-            f"Vary the shape every time. Pick a fresh form: a command, a question, a short "
-            f"observation, a jab, a petting line, or an all-caps punch — never the same "
-            f"sentence structure twice, and open with different words each time.\n"
-            f"Aim for ~5-9 words, MAX 12. It is a caption, not a paragraph.\n"
-            f'Return ONLY a JSON object: {{"caption": "..."}}'
+        task_text = self.experience_card.task(
+            "caption", level=level, max_level=self.max_corruption_level
         )
         prompt = self.build_session_prompt(task_text, level=level)
 
@@ -979,6 +965,7 @@ class AIController:
 
         # ─── Character card & system prompt ───
         self.character_card = self._load_character_card()
+        self.experience_card = self._load_experience_card()
 
         # Track which levels have been AI-configured
         self._configured_levels: set[int] = set()
@@ -1191,6 +1178,48 @@ class AIController:
         # Not found at all
         logging.warning(f"Character card '{card_name}' not found, using default")
         return default_card()
+
+
+    def _load_experience_card(self) -> "experience_cards.ExperienceCard":
+        """Load the selected experience card or return the built-in default.
+
+        Mirrors _load_character_card: the config holds a card NAME, resolved
+        against the experiences directory (exact .json, then case-insensitive
+        scan by parsed name). A missing/bad card never crashes — it falls back
+        to the built-in experience, whose prompts are byte-identical to the
+        pre-experience-card engine."""
+        from experience_cards import (
+            default_experience,
+            load_experience_card,
+            scan_experience_directory,
+        )
+        from paths import Data
+
+        card_name = self.settings.ai_experience_card or "default"
+
+        if not card_name or card_name == "default":
+            logging.info("Using default experience card")
+            return default_experience()
+
+        exp_dir = Data.EXPERIENCES
+        if not exp_dir.is_dir():
+            exp_dir.mkdir(parents=True, exist_ok=True)
+
+        card_path = exp_dir / f"{card_name}.json"
+        if card_path.is_file():
+            card = load_experience_card(card_path)
+            if card:
+                logging.info(f"Loaded experience card: {card.name} ({card_path.name})")
+                return card
+            # Card loaded but was invalid — fall through
+
+        for c in scan_experience_directory(exp_dir):
+            if c.name.lower() == card_name.lower():
+                logging.info(f"Loaded experience card: {c.name} ({c.source_file})")
+                return c
+
+        logging.warning(f"Experience card '{card_name}' not found, using default")
+        return default_experience()
 
 
     # ─── Session start TTS ───
@@ -1691,7 +1720,7 @@ class AIController:
         `popup_count` (optional): the current popup count, rendered as a
         'Popups: N' line inside the Session State block when provided.
         """
-        sections: list[str] = [SHARED_CORE]
+        sections: list[str] = [self.experience_card.preamble()]
 
         # Character Identity — name + personality + description + scenario +
         # creator_notes. Examples are EXCLUDED here; they are injected
@@ -1765,7 +1794,7 @@ class AIController:
             tier_num = 6
 
         # The tier escalation directive — one table, centrally.
-        tier_prompt = TIER_PROMPTS.get((sex_key, tier_num), TIER_PROMPTS[("boy", 3)])
+        tier_prompt = self.experience_card.tier_line(sex_key, tier_num)
 
         lines = [f"Level: {level}/{max_level}"]
         if popup_count is not None:
@@ -1830,35 +1859,8 @@ class AIController:
                     f"content's context. Center your comment on what you actually see in this image.\n\n"
                 )
 
-        task_text = (
-            f"## Task\n"
-            f"You are showing this picture to the user and they are masturbating to it. Describe "
-            f"what's sexy in it, then tell them how to masturbate to it — sometimes with "
-            f"exact instructions (technique, pressure, rhythm — the specifics), sometimes just "
-            f"left aching, sometimes placed in the picture as the character matching who they "
-            f"are (the girl in the picture if the user is a girl, the guy if a boy).\n"
-            f"If the session state says the popups are blurred (denial): YOU can see this picture "
-            f"clearly — the user can only make it out through the blur. Describe it as usual, and "
-            f"tease them for what they can't quite make out: name the details, "
-            f"make them squint.\n\n"
-            f"{mood_context}"
-            f"Let your personality shape HOW you tease — be yourself, and refer to yourself "
-            f"in the first person, never the third person.\n\n"
-            f"## How explicit\n"
-            f"- Use direct words: tits, pussy, cock, clit, hole, cum and other explicitly "
-            f"pornographic words.\n"
-            f"- Reach for fresh sensory detail — texture, sound, heat, wetness, movement — but "
-            f"pick words you haven't been repeating (RECENTLY SAID is there for a reason).\n"
-            f"- If the image implies more than it shows, say it.\n"
-            f"- Text on the image (body writing, body paint, overlaid words): it's a cue — react "
-            f"to it, twist it, or build the tease around the detail it points to. Work it in "
-            f"naturally; don't just read it off the screen.\n\n"
-            f"One continuous stream, not a checklist.\n"
-            f"Vary your openers — don't start every line the same way. The user is already "
-            f"touching themselves, so don't say 'grab'.\n"
-            f"When the user is close or cumming, REACT — say what you feel.\n\n"
-            f"Return ONLY a JSON object with two fields: 'comment' (the spoken line about the image) and "
-            f"'focus' (a few words naming what the line reacts to)"
+        task_text = self.experience_card.task(
+            "forced_view", mood_context=mood_context
         )
         # level is NOT passed — this runs live, so Session State uses the
         # current corruption_level. (The level parameter stays for the tier
@@ -1884,13 +1886,8 @@ class AIController:
                 "Make it clear and direct."
             )
 
-        task_text = (
-            f"## Task\n"
-            f"{phase_instruction}\n"
-            f"Write ONE lewd teasing line for this moment.\n"
-            f"Speak TO the user about THEIR body, not yours.\n"
-            f"Let your personality shape HOW you tease — be yourself.\n"
-            f"Return ONLY a JSON object with a 'text' field."
+        task_text = self.experience_card.task(
+            "burst", phase_instruction=phase_instruction
         )
         return self.build_session_prompt(task_text)
     
@@ -1957,16 +1954,7 @@ class AIController:
         api_key = self.settings.ai_api_key
         model = self.settings.ai_model
 
-        task_text = (
-            f"## Task\n"
-            f"The user is spam-closing popups rapidly — they can't keep up. Tease them about being "
-            f"overwhelmed, too slow, or outpaced by the popups. Pick a fresh angle each time; don't "
-            f"just rephrase a chase metaphor.\n"
-            f"Write ONE lewd teasing line.\n"
-            f"Speak TO the user about THEIR body, not yours.\n"
-            f"Let your personality shape HOW you tease — be yourself.\n"
-            f"Return ONLY a JSON object with a 'text' field."
-        )
+        task_text = self.experience_card.task("spam_close")
         prompt = self.build_session_prompt(task_text)
 
         messages = [
@@ -2016,17 +2004,7 @@ class AIController:
         escalation, the Close!/Cumming! state, and dedup. What stays here:
         the trigger framing (a periodic forced voice line while the user is
         going) and the JSON contract. Routes with level=None (live state)."""
-        task_text = (
-            f"## Task\n"
-            f"This is a periodic forced voice line while the user is going — push them a little "
-            f"harder than the last one. Write ONE lewd teasing line. "
-            f"Vary the shape: a command, a question, an observation, a jab, or a concrete "
-            f"instruction on how to pleasure themselves (technique, pressure, rhythm — the "
-            f"specifics) — never the same sentence structure twice.\n"
-            f"Speak TO the user about THEIR body, not yours.\n"
-            f"Let your personality shape HOW you tease — be yourself.\n"
-            f"Return ONLY a JSON object with a 'text' field."
-        )
+        task_text = self.experience_card.task("forced_tts")
         return self.build_session_prompt(task_text)
 
     def _parse_json_content(self, content: str, text_key: str = "text") -> dict:
@@ -2136,14 +2114,8 @@ class AIController:
 
         max_level = getattr(self, "max_corruption_level", 12) or 12
 
-        task_text = (
-            f"## Task\n"
-            f"Corruption level just advanced to {level}/{max_level}.\n"
-            f"Write ONE lewd teasing line acknowledging the advance "
-            f"and pushing the user harder.\n"
-            f"Speak TO the user about THEIR body, not yours.\n"
-            f"Let your personality shape HOW you tease — be yourself.\n"
-            f"Return ONLY a JSON object with a 'text' field."
+        task_text = self.experience_card.task(
+            "level_up", level=level, max_level=max_level
         )
         prompt = self.build_session_prompt(task_text)
 
