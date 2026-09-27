@@ -211,11 +211,14 @@ class ExperienceCard:
     def task(self, key: str, **placeholders: Any) -> str:
         """Build one task prompt: "## Task" + flavor (placeholders
         filled via literal .replace, so braces in card text are safe)
-        + the engine-owned JSON contract line."""
-        flavor = self.tasks.get(key, "")
+        + the engine-owned JSON contract line. The contract is always
+        on its own line: card text arrives stripped (the loader's
+        _clean_text), so the newline is added here, not trusted from
+        the flavor."""
+        flavor = self.tasks.get(key, "").rstrip()
         for k, v in placeholders.items():
             flavor = flavor.replace("{" + k + "}", str(v))
-        return "## Task\n" + flavor + TASK_CONTRACTS[key]
+        return "## Task\n" + flavor + "\n" + TASK_CONTRACTS[key]
 
 
 def default_experience() -> "ExperienceCard":

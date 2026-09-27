@@ -805,20 +805,25 @@ class AIControllerTab(ScrollFrame):
         exp_section.pack()
 
         # Experience card selector (same pattern as the character card above)
+        from pathlib import Path as _ExpPath
         from experience_cards import scan_experience_directory, default_experience
 
         exp_dir = Data.EXPERIENCES
         if not exp_dir.is_dir():
             exp_dir.mkdir(parents=True, exist_ok=True)
 
-        # Build card list for dropdown
+        # Build card list for dropdown. The rows are FILE STEMS (the value the
+        # config stores and the engine resolves against <stem>.json), not the
+        # parsed card name — a template can carry a display name identical to
+        # the built-in default, which would show as a confusing duplicate row.
         exp_cards = scan_experience_directory(exp_dir)
         exp_names = ["default"]
         # Pull the "default" row live from default_experience() so it never drifts.
         exp_descriptions = {"default": default_experience().description}
         for c in exp_cards:
-            exp_names.append(c.name)
-            exp_descriptions[c.name] = c.description if c.description else c.name
+            stem = _ExpPath(c.source_file).stem
+            exp_names.append(stem)
+            exp_descriptions[stem] = (c.description or f"{c.name} — built-in default experience (see template)") if stem == "default" else (c.description or c.name)
 
         # Create a StringVar-backed dropdown for experience card selection
         exp_var = StringVar(value=vars.ai_experience_card.get() if vars.ai_experience_card.get() in exp_names else "default")

@@ -181,6 +181,9 @@ edgeware/data/presets/*
 !edgeware/data/presets/Default.txt
 !edgeware/data/presets/Sampler.cfg
 !edgeware/data/presets/Sampler.txt
+!edgeware/data/experiences
+edgeware/data/experiences/*
+!edgeware/data/experiences/default_template.json
 ruffruff.bat
 
 *.zip
