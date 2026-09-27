@@ -11,7 +11,7 @@
     "  voice     the narrator's tone, diction, and phrasing habits (no TTS stage directions).",
     "  tiers     {\"girl\": [6 lines], \"boy\": [6 lines]} — one short line per corruption level (1-6).",
     "  tasks     the six AI line-types: caption, level_up, burst, spam_close, forced_tts, forced_view.",
-    "            {placeholders} like {corruption_level} and {mood_context} are filled in by the engine.",
+    "            {placeholders} are filled in by the engine. Important ones to know about: {level}/{max_level} ie level 3/12 or similar, lets the prompt know what level it is and how many there are. {phase_instruction} is for the burst prompt, it tells the prompt if the buttonless burst is starting or ending and they look like this: 'You just removed all close buttons from the popups and made them unclickable. Tell the user they're trapped — the popups won't let them go now.'and a similar one for when it ends, if you want to edit those you have to do it in ai_controller.py. {mood_context} is for the forced view prompt and gives the prompt the mood name and description from pre-analysis and some instructions to use that info, you can mess with it in ai_controller.py. ",
     "",
     "TTS-safe rules: no verbatim onomatopoeia, no speaking-instruction words. '~' is fine.",
     "This file itself is a valid card — selecting 'default_template' in the config UI",
