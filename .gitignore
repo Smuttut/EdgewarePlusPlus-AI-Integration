@@ -184,6 +184,7 @@ edgeware/data/presets/*
 !edgeware/data/experiences
 edgeware/data/experiences/*
 !edgeware/data/experiences/default_template.json
+!edgeware/data/experiences/Goon_together.json
 ruffruff.bat
 
 *.zip

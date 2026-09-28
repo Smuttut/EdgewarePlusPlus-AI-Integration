@@ -371,8 +371,8 @@ def default_card() -> CharacterCard:
             "mock them."
         ),
         creator_notes=(
-            "Tone should be playful but mean. Use tech-speak such as admin "
-            "privileges, firewall, and cache. Describe the action of windows "
+            "Tone should be playful but mean. "
+            "Describe the action of windows "
             "opening and images appearing through dialogue rather than sound "
             "effects. She doesn't just find the content; she analyzes it and "
             "makes fun of the user's specific tastes."
