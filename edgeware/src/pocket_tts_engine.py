@@ -42,7 +42,10 @@ BUILTIN_VOICES = [
 
 # Voice directories under edgeware/data/voices/
 POCKET_VOICES_DIR = Data.ROOT / "voices" / "pocket-tts"
-POCKET_CLONES_DIR = POCKET_VOICES_DIR / "clones"
+# Shared user clone samples — relocated out of the pocket-tts model dir so
+# every TTS engine (Pocket-TTS here, audio.cpp via voice_ref) reads one
+# folder. Old location: voices/pocket-tts/clones (one-shot migration below).
+POCKET_CLONES_DIR = Data.CLONES_DIR
 # Normalized clone audio cache (16-bit mono 24 kHz — pocket-tts native format)
 POCKET_CLONE_CACHE_DIR = POCKET_CLONES_DIR / ".cache"
 
@@ -555,11 +558,40 @@ class PocketTTSEngine:
         Returns basenames (e.g. "myclone.wav") so the UI dropdown stays
         readable. Use clone_voice_path() to resolve back to a full path.
         """
+        PocketTTSEngine._migrate_clone_dir()
         POCKET_CLONES_DIR.mkdir(parents=True, exist_ok=True)
         voices = []
         for ext in ("*.wav", "*.mp3", "*.ogg", "*.flac"):
             voices.extend(p.name for p in POCKET_CLONES_DIR.glob(ext))
         return sorted(voices)
+
+    @staticmethod
+    def _migrate_clone_dir() -> None:
+        """One-shot, idempotent move of clone samples from the old
+        pocket-tts-specific folder into the shared edgeware/data/voices/clones.
+
+        Existing users who dropped .wav files under voices/pocket-tts/clones
+        before the relocation keep working: their samples (including the
+        .cache/ normalization cache) move over on the next scan. Files never
+        overwrite — a collision is renamed <stem>-old<ext>. Runs at every
+        list_clone_voices() call (tab build + Refresh) but is a no-op once
+        the old dir is gone.
+        """
+        old_dir = POCKET_VOICES_DIR / "clones"
+        if not old_dir.is_dir():
+            return
+        try:
+            POCKET_CLONES_DIR.mkdir(parents=True, exist_ok=True)
+            for entry in sorted(old_dir.iterdir()):
+                target = POCKET_CLONES_DIR / entry.name
+                if target.exists():
+                    target = POCKET_CLONES_DIR / f"{entry.stem}-old{entry.suffix}"
+                shutil.move(str(entry), str(target))
+            old_dir.rmdir()
+            logger.info(f"Pocket-TTS: clone samples migrated from {old_dir} to {POCKET_CLONES_DIR}")
+        except Exception as e:
+            # Migration is best-effort — never break the dropdown over it.
+            logger.warning(f"Pocket-TTS: clone dir migration failed — {e}")
 
     @staticmethod
     def clone_voice_path(name: str) -> str | None:

@@ -208,7 +208,8 @@ class AIControllerTab(ScrollFrame):
             self.viewPort,
             "Text-to-Speech",
             "The AI can speak commentary via TTS. Choose one engine: Edge TTS (free, online, Microsoft voices) "
-            "or Pocket-TTS (local, offline, voice cloning). Only one engine can be active at a time~",
+            "or Pocket-TTS (local, offline, voice cloning) or audio.cpp (remote audiocpp_server you host yourself). "
+            "Only one engine can be active at a time~",
         )
         tts_section.pack()
 
@@ -233,18 +234,28 @@ class AIControllerTab(ScrollFrame):
         pocket_toggle.grid(0, 0)
         edge_toggle = ConfigToggle(engine_row, "Edge TTS (Online, Microsoft Voices)", variable=vars.ai_edge_tts_enabled)
         edge_toggle.grid(0, 1)
+        audiocpp_toggle = ConfigToggle(engine_row, "audio.cpp (Remote Server)", variable=vars.ai_audiocpp_enabled)
+        audiocpp_toggle.grid(0, 2)
 
-        # ── Mutual exclusivity: disabling one engine when the other is checked ──
+        # ── Mutual exclusivity: enabling one engine clears the other two ──
         def on_edge_toggled(*_: object) -> None:
             if vars.ai_edge_tts_enabled.get():
                 vars.ai_pocket_tts_enabled.set(False)
+                vars.ai_audiocpp_enabled.set(False)
 
         def on_pocket_toggled(*_: object) -> None:
             if vars.ai_pocket_tts_enabled.get():
                 vars.ai_edge_tts_enabled.set(False)
+                vars.ai_audiocpp_enabled.set(False)
+
+        def on_audiocpp_toggled(*_: object) -> None:
+            if vars.ai_audiocpp_enabled.get():
+                vars.ai_pocket_tts_enabled.set(False)
+                vars.ai_edge_tts_enabled.set(False)
 
         vars.ai_edge_tts_enabled.trace_add("write", on_edge_toggled)
         vars.ai_pocket_tts_enabled.trace_add("write", on_pocket_toggled)
+        vars.ai_audiocpp_enabled.trace_add("write", on_audiocpp_toggled)
 
         # ── TTS playback volume (shared by both engines, 0-200%) ──
         tts_vol_frame = Frame(tts_section)
@@ -399,7 +410,7 @@ class AIControllerTab(ScrollFrame):
         from pocket_tts_engine import BUILTIN_VOICES, PocketTTSEngine
 
         voices_dir = Data.ROOT / "voices" / "pocket-tts"
-        clones_dir = voices_dir / "clones"
+        clones_dir = Data.CLONES_DIR  # shared with the audio.cpp engine
         voices_dir.mkdir(parents=True, exist_ok=True)
         clones_dir.mkdir(parents=True, exist_ok=True)
 
@@ -416,7 +427,10 @@ class AIControllerTab(ScrollFrame):
         except ValueError:
             # Unusual install layout — fall back to the last path components
             rel_voices = "/".join(voices_dir.parts[-3:])
-        rel_clones = f"{rel_voices}/clones"
+        try:
+            rel_clones = Data.CLONES_DIR.relative_to(PATH.parent).as_posix()
+        except ValueError:
+            rel_clones = "/".join(Data.CLONES_DIR.parts[-3:])
 
         info_label = Label(
             info_frame,
@@ -704,6 +718,280 @@ class AIControllerTab(ScrollFrame):
         pocket_file_entry.pack(side="left", padx=2)
         set_enabled_when(pocket_file_entry, enabled=[(vars.ai_tts_enabled, True), (vars.ai_pocket_tts_enabled, True)])
         ConfigMessage(pocket_frame, "(path to a .wav/.mp3 voice sample)").pack()
+
+        # ── audio.cpp sub-section (remote audiocpp_server, user-hosted) ──
+        import tempfile
+
+        import threading
+
+        from audiocpp_client import health, list_models, list_voices, synthesize
+
+        ac_frame = Frame(tts_section)
+        ac_frame.pack(fill="x", padx=(10, 0), pady=(4, 0))
+        Label(ac_frame, text="── audio.cpp (Remote Server) ──", font=("", -1, "bold")).pack(anchor="w", pady=2)
+        ConfigMessage(ac_frame, "Talks to an audiocpp_server you host yourself (audio.cpp, OpenAI-compatible API). The model and voice lists come live from the server, so their ids must match your server.json.").pack()
+
+        # Server URL
+        ac_url_frame = Frame(ac_frame)
+        ac_url_frame.pack(fill="x", pady=2)
+        Label(ac_url_frame, text="Server URL:").pack(side="left", padx=2)
+        ac_url_entry = Entry(ac_url_frame, textvariable=vars.ai_audiocpp_server_url, width=34)
+        ac_url_entry.pack(side="left", padx=2)
+        set_enabled_when(ac_url_entry, enabled=[(vars.ai_tts_enabled, True), (vars.ai_audiocpp_enabled, True)])
+        ConfigMessage(ac_frame, "(default: http://127.0.0.1:8080)").pack()
+
+        # Model dropdown — live from the server's /v1/models
+        def ac_acquired_base() -> str:
+            return (vars.ai_audiocpp_server_url.get() or "http://127.0.0.1:8080").strip().rstrip("/")
+
+        def ac_refresh_models() -> list[str]:
+            models = list_models(ac_acquired_base(), timeout=2)
+            if models:
+                return models
+            saved = vars.ai_audiocpp_model.get()
+            return [saved, "pocket-tts"] if saved else ["pocket-tts"]
+
+        ac_model_list = ac_refresh_models()
+        ac_model_var = StringVar(value=vars.ai_audiocpp_model.get() if vars.ai_audiocpp_model.get() in ac_model_list else (ac_model_list[0] if ac_model_list else "pocket-tts"))
+
+        def ac_sync_model(*_: object) -> None:
+            vars.ai_audiocpp_model.set(ac_model_var.get())
+
+        ac_model_var.trace_add("write", ac_sync_model)
+
+        ac_model_frame = Frame(ac_frame)
+        ac_model_frame.pack(fill="x", pady=2)
+        Label(ac_model_frame, text="Model:").pack(side="left", padx=2)
+        ac_model_combo = ttk.Combobox(ac_model_frame, values=ac_model_list if ac_model_list else ["(server unreachable)"], textvariable=ac_model_var, width=28, state="readonly")
+        ac_model_combo.pack(side="left", padx=2)
+
+        def ac_refresh_models_btn() -> None:
+            new_list = ac_refresh_models()
+            ac_model_combo.configure(values=new_list if new_list else ["(server unreachable)"])
+            if ac_model_var.get() not in new_list:
+                ac_model_var.set(new_list[0] if new_list else "pocket-tts")
+
+        ac_model_refresh_btn = tk.Button(ac_model_frame, text="Refresh Models", command=ac_refresh_models_btn)
+        ac_model_refresh_btn.pack(side="left", padx=2)
+
+        # Builtin voice dropdown — live from the server's /v1/audio/voices,
+        # re-fetched whenever the selected model changes (a model change can
+        # invalidate the whole voice list).
+        def ac_refresh_voices() -> list[str]:
+            voices = list_voices(ac_acquired_base(), ac_model_var.get(), timeout=2)
+            if voices:
+                return voices
+            saved = vars.ai_audiocpp_voice.get()
+            return [saved] if saved else []
+
+        ac_voice_list = ac_refresh_voices()
+        ac_voice_var = StringVar(value=vars.ai_audiocpp_voice.get() if vars.ai_audiocpp_voice.get() in ac_voice_list else (ac_voice_list[0] if ac_voice_list else ""))
+
+        def ac_sync_voice(*_: object) -> None:
+            vars.ai_audiocpp_voice.set(ac_voice_var.get())
+
+        ac_voice_var.trace_add("write", ac_sync_voice)
+
+        def ac_on_model_changed(*_: object) -> None:
+            base = ac_acquired_base()
+            if not health(base, timeout=2):
+                return  # server unreachable — keep the current list/selection
+            voices = list_voices(base, ac_model_var.get(), timeout=2)
+            # Server up and answering: an EMPTY list is real (this model has
+            # no preset voices) — show it honestly and clear the selection
+            # (synthesize() then omits the voice field and the server applies
+            # its own default preset).
+            ac_voice_combo.configure(values=voices if voices else ["(none listed)"])
+            if ac_voice_var.get() not in voices:
+                ac_voice_var.set(voices[0] if voices else "")
+
+        ac_model_var.trace_add("write", ac_on_model_changed)
+
+        # Voice source selector (builtin vs clone — shared clones folder)
+        ac_source_val = vars.ai_audiocpp_voice_source.get() or "builtin"
+        if ac_source_val not in ("builtin", "clone"):
+            ac_source_val = "builtin"
+        ac_source_var = StringVar(value=ac_source_val)
+        ac_source_frame = Frame(ac_frame)
+        ac_source_frame.pack(fill="x", pady=2)
+        Label(ac_source_frame, text="Voice source:").pack(side="left", padx=2)
+        ac_source_combo = ttk.Combobox(ac_source_frame, values=["builtin", "clone"], textvariable=ac_source_var, width=12, state="readonly")
+        ac_source_combo.pack(side="left", padx=2)
+
+        def ac_sync_voice_source(*_: object) -> None:
+            vars.ai_audiocpp_voice_source.set(ac_source_var.get())
+
+        ac_source_var.trace_add("write", ac_sync_voice_source)
+
+        ac_voice_frame = Frame(ac_frame)
+        ac_voice_frame.pack(fill="x", pady=2)
+        Label(ac_voice_frame, text="Builtin voice:").pack(side="left", padx=2)
+        ac_voice_combo = ttk.Combobox(ac_voice_frame, values=ac_voice_list if ac_voice_list else ["(none listed)"], textvariable=ac_voice_var, width=28, state="readonly")
+        ac_voice_combo.pack(side="left", padx=2)
+
+        # Clone voice dropdown — same shared folder as Pocket-TTS
+        def ac_refresh_clones() -> list[str]:
+            return PocketTTSEngine.list_clone_voices()
+
+        ac_clone_list = ac_refresh_clones()
+        ac_clone_val = vars.ai_audiocpp_clone_voice.get() if vars.ai_audiocpp_clone_voice.get() else ""
+        ac_clone_var = StringVar(value=ac_clone_val if ac_clone_val in ac_clone_list else "")
+
+        def ac_sync_clone(*_: object) -> None:
+            chosen = ac_clone_var.get()
+            vars.ai_audiocpp_clone_voice.set(chosen if chosen and chosen != "(none found)" else "")
+
+        ac_clone_var.trace_add("write", ac_sync_clone)
+
+        ac_clone_frame = Frame(ac_frame)
+        ac_clone_frame.pack(fill="x", pady=2)
+        Label(ac_clone_frame, text="Clone voice:").pack(side="left", padx=2)
+        ac_clone_combo = ttk.Combobox(ac_clone_frame, values=ac_clone_list if ac_clone_list else ["(none found)"], textvariable=ac_clone_var, width=28, state="readonly")
+        ac_clone_combo.pack(side="left", padx=2)
+
+        def ac_refresh_clones_btn() -> None:
+            new_list = ac_refresh_clones()
+            ac_clone_combo.configure(values=new_list if new_list else ["(none found)"])
+            if ac_clone_var.get() not in new_list:
+                ac_clone_var.set("")
+
+        ac_clone_refresh_btn = tk.Button(ac_clone_frame, text="Refresh Clones", command=ac_refresh_clones_btn)
+        ac_clone_refresh_btn.pack(side="left", padx=2)
+
+        # Optional clone transcript (reference_text for the audio.cpp server)
+        ac_transcript_frame = Frame(ac_frame)
+        ac_transcript_frame.pack(fill="x", pady=2)
+        Label(ac_transcript_frame, text="Clone transcript:").pack(side="left", padx=2)
+        ac_transcript_entry = Entry(ac_transcript_frame, textvariable=vars.ai_audiocpp_clone_transcript, width=34)
+        ac_transcript_entry.pack(side="left", padx=2)
+        set_enabled_when(ac_transcript_entry, enabled=[(vars.ai_tts_enabled, True), (vars.ai_audiocpp_enabled, True)])
+        ConfigMessage(ac_frame, "(optional: the spoken text of the clone sample — helps cloning fidelity on some models)").pack()
+
+        # Grey out the voice rows based on the selected source
+        def ac_apply_source_state(*_: object) -> None:
+            if not (vars.ai_tts_enabled.get() and vars.ai_audiocpp_enabled.get()):
+                return  # set_enabled_when owns the disabled visuals
+            if ac_source_var.get() == "builtin":
+                ac_voice_combo.configure(state="readonly")
+                ac_clone_combo.configure(state="disabled")
+                ac_transcript_entry.configure(state="disabled")
+            else:
+                ac_voice_combo.configure(state="disabled")
+                ac_clone_combo.configure(state="readonly")
+                ac_transcript_entry.configure(state="normal")
+
+        # (ac_apply_source_state is wired AFTER the set_enabled_when loop below —
+        #  its traces must fire LAST so the source-based greying wins over the
+        #  enable-reset when a master toggle flips)
+
+        # Test voice (honors the selected source, plays the result)
+        ac_test_btn_text = StringVar(value="Test Voice")
+
+        def ac_active_voice_label() -> str:
+            if ac_source_var.get() == "clone":
+                chosen = ac_clone_var.get()
+                if chosen and chosen != "(none found)":
+                    return chosen
+                return "no clone selected"
+            return ac_voice_var.get() or "(server default)"
+
+        def ac_update_test_label(*_: object) -> None:
+            ac_test_btn_text.set(f"Test Voice ({ac_active_voice_label()})")
+
+        ac_source_var.trace_add("write", ac_update_test_label)
+        ac_voice_var.trace_add("write", ac_update_test_label)
+        ac_clone_var.trace_add("write", ac_update_test_label)
+        ac_update_test_label()
+
+        def ac_test_voice() -> None:
+            # Capture every Tk/config value on the MAIN thread before spawning
+            # the worker — Tk vars (globalgetvar) may not be readable from a
+            # background thread (RuntimeError: main thread is not in main loop),
+            # exactly the pattern Pocket's test button uses (L600-606).
+            src = ac_source_var.get()
+            chosen_clone = ac_clone_var.get()
+            if chosen_clone == "(none found)":
+                chosen_clone = ""
+            model_id = ac_model_var.get()
+            voice_id = ac_voice_var.get()
+            transcript = vars.ai_audiocpp_clone_transcript.get() or ""
+            volume = vars.ai_tts_volume.get()
+            base = ac_acquired_base()
+
+            if src == "clone":
+                if not chosen_clone:
+                    from tkinter import messagebox
+                    messagebox.showwarning(
+                        "audio.cpp",
+                        "No clone voice selected. Place a .wav file in the clones folder, "
+                        "hit Refresh Clones, and pick it from the dropdown.",
+                    )
+                    return
+                clone_ref = str(Data.CLONES_DIR / chosen_clone)
+            else:
+                clone_ref = None
+
+            ac_test_btn.configure(state="disabled", textvariable=ac_test_btn_text)
+            ac_test_btn_text.set("Checking server...")
+
+            def _run() -> None:
+                from audio_playback import describe_playback_failure, play_audio_file
+
+                if not health(base, timeout=3):
+                    ac_result["error"] = f"Server unreachable at {base} — is audiocpp_server running?"
+                    ac_result["done"] = True
+                    return
+                fd_ac, ac_tmp = tempfile.mkstemp(suffix=".wav")
+                os.close(fd_ac)
+                try:
+                    sample_text = "Hello gooner. Ready to get corrupted?"
+                    if synthesize(base, model_id, voice_id, sample_text, ac_tmp,
+                                  clone_ref_path=clone_ref,
+                                  reference_text=transcript):
+                        if play_audio_file(ac_tmp, volume=volume):
+                            ac_result["ok"] = True
+                        else:
+                            ac_result["error"] = describe_playback_failure()
+                    else:
+                        ac_result["error"] = "Synthesis failed. Check the log for details."
+                except Exception as e:
+                    ac_result["error"] = str(e)
+                finally:
+                    try:
+                        os.unlink(ac_tmp)
+                    except OSError:
+                        pass
+                    ac_result["done"] = True
+
+            ac_result = {"done": False, "ok": False, "error": None}
+            threading.Thread(target=_run, daemon=True).start()
+
+            def ac_poll_test() -> None:
+                if not ac_result["done"]:
+                    ac_test_btn_text.set("Synthesizing…")
+                    ac_frame.after(400, ac_poll_test)
+                    return
+                if not ac_result["ok"] and ac_result["error"]:
+                    from tkinter import messagebox
+                    messagebox.showerror("audio.cpp Test Failed", ac_result["error"])
+                ac_test_btn.configure(state="normal", textvariable=ac_test_btn_text)
+                ac_update_test_label()
+
+            ac_frame.after(400, ac_poll_test)
+
+        ac_test_btn = tk.Button(ac_clone_frame, textvariable=ac_test_btn_text, command=ac_test_voice)
+        ac_test_btn.pack(side="left", padx=2)
+
+        # Wire audio.cpp sub-section elements to ai_tts_enabled + ai_audiocpp_enabled
+        ac_elements = [ac_url_entry, ac_model_combo, ac_model_refresh_btn, ac_source_combo, ac_voice_combo, ac_clone_combo, ac_clone_refresh_btn, ac_test_btn]
+        for child in ac_elements:
+            set_enabled_when(child, enabled=[(vars.ai_tts_enabled, True), (vars.ai_audiocpp_enabled, True)])
+        # Source-based greying is wired LAST so it wins over the enable-reset
+        # (set_enabled_when's initial call clobbers the combo states above)
+        ac_source_var.trace_add("write", ac_apply_source_state)
+        vars.ai_tts_enabled.trace_add("write", ac_apply_source_state)
+        vars.ai_audiocpp_enabled.trace_add("write", ac_apply_source_state)
+        ac_apply_source_state()
 
         # TTS frequency
         tts_freq_frame = Frame(tts_section)

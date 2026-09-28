@@ -177,5 +177,12 @@
   "aiPocketTtsBuiltinVoice": "alba",
   "aiPocketTtsCloneVoice": "",
   "aiPocketTtsVoiceSource": "builtin",
-  "aiPocketTtsVoiceFile": ""
+  "aiPocketTtsVoiceFile": "",
+  "aiAudiocppEnabled": 0,
+  "aiAudiocppServerUrl": "http://127.0.0.1:8080",
+  "aiAudiocppModel": "pocket-tts",
+  "aiAudiocppVoice": "alba",
+  "aiAudiocppVoiceSource": "builtin",
+  "aiAudiocppCloneVoice": "",
+  "aiAudiocppCloneTranscript": ""
 }

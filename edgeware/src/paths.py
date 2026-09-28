@@ -78,6 +78,10 @@ class Data:
     BLACKLIST = ROOT / "blacklist"
     CHARACTERS = ROOT / "characters"
     EXPERIENCES = ROOT / "experiences"
+    # Shared user clone samples (voice cloning) — used by BOTH TTS engines:
+    # Pocket-TTS reads them via pocket_tts_engine.POCKET_CLONES_DIR and the
+    # audio.cpp client ships them as voice_ref to the user's server.
+    CLONES_DIR = ROOT / "voices" / "clones"
 
     # Files
     CONFIG = ROOT / "config.json"

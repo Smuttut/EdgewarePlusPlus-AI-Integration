@@ -1491,10 +1491,11 @@ class AIController:
 
         # Determine which engine to use — NO fallback, whichever is enabled is the one
         use_pocket = self.settings.ai_pocket_tts_enabled
+        use_audiocpp = self.settings.ai_audiocpp_enabled
         use_edge = self.settings.ai_edge_tts_enabled
 
         # If neither is explicitly enabled, skip TTS silently
-        if not use_pocket and not use_edge:
+        if not use_pocket and not use_audiocpp and not use_edge:
             return
 
         start = time.time()
@@ -1526,6 +1527,47 @@ class AIController:
             except Exception as e:
                 elapsed = time.time() - start
                 logging.warning(f"TTS [pocket-tts]: error after {elapsed:.2f}s — {e}")
+
+        # audio.cpp path — remote audiocpp_server (user-hosted)
+        if use_audiocpp:
+            try:
+                from audiocpp_client import synthesize
+                from paths import Data
+
+                url = getattr(self.settings, "ai_audiocpp_server_url", "") or "http://127.0.0.1:8080"
+                model = getattr(self.settings, "ai_audiocpp_model", "") or "pocket-tts"
+                voice = getattr(self.settings, "ai_audiocpp_voice", "") or ""
+                src = getattr(self.settings, "ai_audiocpp_voice_source", "") or "builtin"
+                clone = getattr(self.settings, "ai_audiocpp_clone_voice", "") or ""
+                transcript = getattr(self.settings, "ai_audiocpp_clone_transcript", "") or ""
+                clone_ref = str(Data.CLONES_DIR / clone) if (src == "clone" and clone) else None
+                if clone_ref and not os.path.isfile(clone_ref):
+                    logging.warning(f"TTS [audiocpp]: clone sample not found: {clone_ref}")
+                    clone_ref = None
+                # audio.cpp synthesizes WAV (not MP3) — use a .wav temp file so
+                # the client writes straight to the final path with no rename.
+                fd2, wav_path = tempfile.mkstemp(suffix=".wav")
+                os.close(fd2)
+                if synthesize(url, model, voice, text, wav_path,
+                              clone_ref_path=clone_ref, reference_text=transcript):
+                    elapsed = time.time() - start
+                    logging.info(f"TTS [audiocpp]: played after {elapsed:.2f}s")
+                    self._play_tts_file(wav_path)
+                    try:
+                        os.unlink(wav_path)
+                    except OSError:
+                        pass
+                    return
+                else:
+                    elapsed = time.time() - start
+                    logging.warning(f"TTS [audiocpp]: synthesis failed in {elapsed:.2f}s")
+                    try:
+                        os.unlink(wav_path)
+                    except OSError:
+                        pass
+            except Exception as e:
+                elapsed = time.time() - start
+                logging.warning(f"TTS [audiocpp]: error after {elapsed:.2f}s — {e}")
 
         # Edge-TTS path
         if use_edge:
@@ -2491,7 +2533,7 @@ class AIController:
                 os.close(fd)
                 loop = asyncio.new_event_loop()
                 asyncio.set_event_loop(loop)
-                # Try pocket-tts if enabled
+                # Engine chain: pocket-tts → audio.cpp → edge-tts (each failure falls through)
                 if self.settings.ai_pocket_tts_enabled:
                     from pocket_tts_engine import get_engine
                     builtin_voice = getattr(self.settings, "ai_pocket_tts_builtin_voice", "") or "alba"
@@ -2500,6 +2542,23 @@ class AIController:
                     voice_source = getattr(self.settings, "ai_pocket_tts_voice_source", "") or "builtin"
                     engine = get_engine(builtin_voice=builtin_voice, clone_voice=clone_voice, voice_file=voice_file, voice_source=voice_source)
                     if not engine.synthesize(text, tmp_path):
+                        # Fall back to edge-tts
+                        communicate = edge_tts.Communicate(text, voice)
+                        loop.run_until_complete(communicate.save(tmp_path))
+                elif self.settings.ai_audiocpp_enabled:
+                    from audiocpp_client import synthesize
+                    from paths import Data
+                    url = getattr(self.settings, "ai_audiocpp_server_url", "") or "http://127.0.0.1:8080"
+                    model = getattr(self.settings, "ai_audiocpp_model", "") or "pocket-tts"
+                    ac_voice = getattr(self.settings, "ai_audiocpp_voice", "") or ""
+                    ac_src = getattr(self.settings, "ai_audiocpp_voice_source", "") or "builtin"
+                    ac_clone = getattr(self.settings, "ai_audiocpp_clone_voice", "") or ""
+                    ac_transcript = getattr(self.settings, "ai_audiocpp_clone_transcript", "") or ""
+                    ac_clone_ref = str(Data.CLONES_DIR / ac_clone) if (ac_src == "clone" and ac_clone) else None
+                    if ac_clone_ref and not os.path.isfile(ac_clone_ref):
+                        ac_clone_ref = None
+                    if not synthesize(url, model, ac_voice, text, tmp_path,
+                                      clone_ref_path=ac_clone_ref, reference_text=ac_transcript):
                         # Fall back to edge-tts
                         communicate = edge_tts.Communicate(text, voice)
                         loop.run_until_complete(communicate.save(tmp_path))
