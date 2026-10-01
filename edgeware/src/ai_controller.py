@@ -1515,7 +1515,7 @@ class AIController:
             with self._tts_active_lock:
                 self._tts_active_count -= 1
 
-    def _wait_tts_idle(self, timeout: float = 8.0) -> None:
+    def _wait_tts_idle(self, timeout: float = 30.0) -> None:
         """Block until no TTS source is playing (worker line OR forced view), up to timeout."""
         deadline = time.time() + timeout
         while time.time() < deadline:
@@ -2636,15 +2636,21 @@ class AIController:
                 logging.warning(f"Forced view TTS generation failed: {e}")
                 tmp_path = None
 
-        # Spawn forced view popup (after TTS MP3 is ready)
-        try:
-            from features.forced_view_popup import ForcedViewPopup
-            ForcedViewPopup(root, self.settings, self.pack, self.state, img_path, comment)
-            logging.info(f"AI forced view: {img_name}, comment: {comment[:50]}")
-        except Exception as e:
-            logging.warning(f"Failed to spawn forced view popup: {e}")
+        def _spawn_popup() -> None:
+            """Runs on the main Tk thread (scheduled via root.after).
 
-        # Play the TTS immediately after popup spawns
+            Tk widget creation on the worker thread blacked out the popup on
+            Windows (geometry applied, image surface never painted). Regular
+            popups build on the main thread via RollTarget — mirror that."""
+            try:
+                from features.forced_view_popup import ForcedViewPopup
+                ForcedViewPopup(root, self.settings, self.pack, self.state, img_path, comment)
+                logging.info(f"AI forced view: {img_name}, comment: {comment[:50]}")
+            except Exception as e:
+                logging.warning(f"Failed to spawn forced view popup: {e}")
+
+        # Play the TTS and spawn the popup in sync: the popup's fade timer starts
+        # when the voice starts, not when we got around to building the window.
         if self.settings.ai_tts_enabled and tmp_path:
             import os
             # Wait for any in-flight TTS (a queued worker line) to finish so forced
@@ -2653,6 +2659,7 @@ class AIController:
             self._wait_tts_idle()
             self._forced_view_playing = True
             try:
+                root.after(0, _spawn_popup)
                 self._play_tts_file(tmp_path)
             finally:
                 self._forced_view_playing = False
@@ -2660,6 +2667,9 @@ class AIController:
                 os.unlink(tmp_path)
             except OSError:
                 pass
+        else:
+            # TTS disabled or synthesis failed: no audio to sync to — show now.
+            root.after(0, _spawn_popup)
 
     def run_turn(self, root) -> None:
         """Run one turn tick (background thread): bursts, spam closes, XP,
