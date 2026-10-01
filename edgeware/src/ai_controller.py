@@ -267,6 +267,12 @@ BUTTONLESS_BURST_TURNS = 15  # ~45 seconds (configurable via ai_buttonless_burst
 # Forced TTS frequency (default, overridden by config ai_forced_tts_frequency)
 FORCED_TTS_FREQUENCY = 8
 
+# Max completion tokens for single-line TTS/caption generation. 100 was the
+# length of the JSON cliff: a long line (especially Goon-style verbose task
+# cards) hit finish_reason="length" mid-JSON and the lenient parser handed
+# the raw fragment to TTS. 300 comfortably closes the {"text": "..."} wrapper.
+TTS_LINE_MAX_TOKENS = 300
+
 # Popup auto-timeout thresholds
 POPUP_TIMEOUT_THRESHOLD = 20    # Enable timeout when popup count exceeds this
 POPUP_TIMEOUT_CLEAR_THRESHOLD = 15  # Disable timeout when popup count drops below this
@@ -748,7 +754,7 @@ class AIController:
                 "model": model,
                 "messages": messages,
                 "temperature": 0.7,
-                "max_tokens": 100,
+                "max_tokens": TTS_LINE_MAX_TOKENS,
                 "response_format": {"type": "json_object"},
                 "chat_template_kwargs": {"enable_thinking": False},
             }).encode("utf-8")
@@ -1962,7 +1968,7 @@ class AIController:
                 "model": model,
                 "messages": messages,
                 "temperature": 0.7,
-                "max_tokens": 100,
+                "max_tokens": TTS_LINE_MAX_TOKENS,
                 "response_format": {"type": "json_object"},
                 "chat_template_kwargs": {"enable_thinking": False},
             }).encode("utf-8")
@@ -2018,7 +2024,7 @@ class AIController:
                 "model": model,
                 "messages": messages,
                 "temperature": 0.7,
-                "max_tokens": 100,
+                "max_tokens": TTS_LINE_MAX_TOKENS,
                 "response_format": {"type": "json_object"},
                 "chat_template_kwargs": {"enable_thinking": False},
             }).encode("utf-8")
@@ -2103,7 +2109,7 @@ class AIController:
                 "model": model,
                 "messages": messages,
                 "temperature": 0.7,
-                "max_tokens": 100,
+                "max_tokens": TTS_LINE_MAX_TOKENS,
                 "response_format": {"type": "json_object"},
                 "chat_template_kwargs": {"enable_thinking": False},
             }).encode("utf-8")
@@ -2171,7 +2177,7 @@ class AIController:
                 "model": model,
                 "messages": messages,
                 "temperature": 0.7,
-                "max_tokens": 100,
+                "max_tokens": TTS_LINE_MAX_TOKENS,
                 "response_format": {"type": "json_object"},
                 "chat_template_kwargs": {"enable_thinking": False},
             }).encode("utf-8")
