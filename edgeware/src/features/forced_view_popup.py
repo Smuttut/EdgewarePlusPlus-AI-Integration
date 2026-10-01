@@ -73,8 +73,10 @@ class ForcedViewPopup:
         self.window.attributes("-alpha", settings.opacity)
         set_borderless(self.window)
 
-        # Resize image to fit popup while preserving aspect ratio
-        img = img.resize((self.width, self.height), Image.LANCZOS)
+        # Resize image to fit popup while preserving aspect ratio.
+        # Normalize mode BEFORE ImageTk.PhotoImage — raw P/LA/CMYK modes from
+        # exotic files don't paint reliably (regular popups do .convert("RGBA")).
+        img = img.convert("RGB").resize((self.width, self.height), Image.LANCZOS)
 
         # Denial level: blur the image so the content can't be seen properly
         # (same filter set as regular popups; settings.denial_chance is 100 on denial levels).
