@@ -203,6 +203,15 @@ class AIControllerTab(ScrollFrame):
         set_enabled_when(fv_interval_entry, enabled=(vars.ai_forced_view_enabled, True))
         ConfigMessage(fv_section, "(default: 20, min seconds between forced view fires)").pack()
 
+        # Forced view border width (px, 0 = off; color follows the active UI theme)
+        fv_border_frame = Frame(fv_section)
+        fv_border_frame.pack(fill="x", pady=2)
+        Label(fv_border_frame, text="Border width (px):").pack(side="left", padx=2)
+        fv_border_entry = Entry(fv_border_frame, textvariable=vars.ai_forced_view_border, width=8)
+        fv_border_entry.pack(side="left", padx=2)
+        set_enabled_when(fv_border_entry, enabled=(vars.ai_forced_view_enabled, True))
+        ConfigMessage(fv_section, "(default: 6, 0 = no border, color follows the active UI theme)").pack()
+
         # ── TTS section ──
         tts_section = ConfigSection(
             self.viewPort,

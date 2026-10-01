@@ -52,31 +52,53 @@ class ForcedViewPopup:
         target_w = self.monitor.width * size_pct
         target_h = self.monitor.height * size_pct
 
+        # Optional theme-colored border (0 = off). The wrapper Frame's padding IS
+        # the border; image content is sized to the inset area so nothing clips.
+        # theme.fg is the active theme accent — follows the AI's level-up theme
+        # changes automatically (read from the live settings.theme at build time).
+        self.border = int(getattr(settings, "ai_forced_view_border", 6) or 0)
+        theme = getattr(settings, "theme", None)
+        self.border_color = theme.fg if theme is not None else "white"
+
         # Open image to get source dimensions
         img = Image.open(str(image_path))
         source_width, source_height = img.size
 
-        # Scale proportionally to fit within target bounds (contain)
-        scale_w = target_w / source_width
-        scale_h = target_h / source_height
+        # Scale proportionally to fit within the border-inset content box (contain).
+        # Window = content + 2*border, so the image fills its box exactly (no
+        # aspect-ratio skew) and the border never clips the picture.
+        disp_w = self.width - 2 * self.border
+        disp_h = self.height - 2 * self.border
+        scale_w = disp_w / source_width
+        scale_h = disp_h / source_height
         scale = min(scale_w, scale_h)
-        self.width = int(source_width * scale)
-        self.height = int(source_height * scale)
+        self.disp_w = int(source_width * scale)
+        self.disp_h = int(source_height * scale)
+        self.width = self.disp_w + 2 * self.border
+        self.height = self.disp_h + 2 * self.border
 
         # Center on screen
         self.x = self.monitor.x + (self.monitor.width - self.width) // 2
         self.y = self.monitor.y + (self.monitor.height - self.height) // 2
 
-        # Create window
-        self.window = Toplevel(root, bg="black")
+        # Create window (bg matches the border so no black flash at the edges)
+        self.window = Toplevel(root, bg=self.border_color if self.border else "black")
         self.window.attributes("-topmost", True)
         self.window.attributes("-alpha", settings.opacity)
         set_borderless(self.window)
 
+        # Border = wrapper Frame whose padding is the visible border. The image
+        # label (or hypno VideoPlayer) parents into it; 0 keeps the flat layout.
+        if self.border:
+            container = Frame(self.window, bg=self.border_color, padx=self.border, pady=self.border)
+            container.pack(fill="both", expand=True)
+        else:
+            container = self.window
+
         # Resize image to fit popup while preserving aspect ratio.
         # Normalize mode BEFORE ImageTk.PhotoImage — raw P/LA/CMYK modes from
         # exotic files don't paint reliably (regular popups do .convert("RGBA")).
-        img = img.convert("RGB").resize((self.width, self.height), Image.LANCZOS)
+        img = img.convert("RGB").resize((self.disp_w, self.disp_h), Image.LANCZOS)
 
         # Denial level: blur the image so the content can't be seen properly
         # (same filter set as regular popups; settings.denial_chance is 100 on denial levels).
@@ -87,8 +109,8 @@ class ForcedViewPopup:
             chosen = random.choices(filters, weights=weights)[0]
             if chosen == "resizeblur":
                 shrink_d = random.randint(5, 15)
-                img = img.resize((int(self.width / shrink_d), int(self.height / shrink_d)), Image.BILINEAR)
-                img = img.resize((self.width, self.height), Image.NEAREST)
+                img = img.resize((int(self.disp_w / shrink_d), int(self.disp_h / shrink_d)), Image.BILINEAR)
+                img = img.resize((self.disp_w, self.disp_h), Image.NEAREST)
             else:
                 img = img.filter(chosen)
 
@@ -98,7 +120,7 @@ class ForcedViewPopup:
             from features.video_player import VideoPlayer
             img = img.convert("RGBA")
             img.putalpha(int((1 - self.settings.hypno_opacity) * 255))
-            self.player = VideoPlayer(self.window, self.settings, self.width, self.height)
+            self.player = VideoPlayer(container, self.settings, self.disp_w, self.disp_h)
             self.player.properties["video-scale-x"] = max(self.width / self.height, 1)
             self.player.properties["video-scale-y"] = max(self.height / self.width, 1)
             self.player.play(self.pack.random_hypno(), img)
@@ -106,7 +128,7 @@ class ForcedViewPopup:
             photo = ImageTk.PhotoImage(img)
 
             # Image label — fills entire window
-            label = Label(self.window, image=photo, bg="black")
+            label = Label(container, image=photo, bg="black")
             label.image = photo  # Keep reference
             label.pack(fill="both", expand=True)
 
