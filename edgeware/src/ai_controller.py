@@ -373,6 +373,61 @@ def _media_bonus(caption_count: int, video_count: int, audio_count: int, media_i
     c = 0 if caption_count == 0 else (1 if caption_count < 10 else 2)
     return min(v + a + c, MEDIA_BONUS_MAX)
 
+def _recover_json_text(content: str, text_key: str = "text") -> str | None:
+    """Salvage a line field from a JSON payload that was truncated mid-object.
+
+    A completion cut by max_tokens mid-{"text": "..."} fails json.loads
+    (the closing brace is missing). Returns the value of text_key (default
+    'text'), else 'comment' (forced_view's spoken field), else the object's
+    first string field — decoding escapes exactly as a complete json.loads
+    of the full object would. A fragment cut mid-escape degrades to the raw
+    text instead of crashing. Returns None when nothing recoverable is
+    present, so the caller's existing raw-content fallback applies unchanged.
+    """
+    if not content:
+        return None
+    s = content.strip()
+    if not s.startswith("{"):
+        return None
+
+    def interpret(raw: str) -> str:
+        # raw = JSON string content without the surrounding quotes. Decode
+        # the escapes exactly as a complete parse would; a fragment ending
+        # in a lone backslash is not a valid JSON escape -> raw text.
+        try:
+            return json.loads('"' + raw + '"')
+        except json.JSONDecodeError:
+            return raw
+
+    def extract_after(i: int) -> str:
+        # Collect the value starting at s[i] (first char inside the opening
+        # quote): honor backslash escapes as 2-char units, stop at the
+        # unescaped closing quote, or run to the end of the truncated string.
+        value = []
+        while i < len(s):
+            c = s[i]
+            if c == "\\" and i + 1 < len(s):
+                value.append(s[i:i + 2])
+                i += 2
+                continue
+            if c == '"':
+                break
+            value.append(c)
+            i += 1
+        return interpret("".join(value))
+
+    # A value is only recoverable when it OPENS a string — the closing
+    # quote may be missing (that is the truncation case this exists for).
+    for key in (text_key, "comment"):
+        m = re.match(r'\{\s*"' + re.escape(key) + r'"\s*:\s*"', s)
+        if m:
+            return extract_after(m.end())
+    # No known key: recover the object's first string field, whatever it is.
+    m = re.search(r'"[^"\\]*"\s*:\s*"', s)
+    if m:
+        return extract_after(m.end())
+    return None
+
 SHARED_CORE = """You are the AI controller for Edgeware++, a popup goon program. The user's screen is filling with popups of images and videos, and the user is masturbating to them. Your job is to make the user goon harder — comment on what is on screen, tease, push, and escalate as the corruption level climbs.
 
 ## The Session
@@ -2072,8 +2127,13 @@ class AIController:
             data = json.loads(content)
         except json.JSONDecodeError:
             # Shape slip: the model answered but dropped the JSON wrapper.
-            # Treat the whole content as the line (callers still get a dict).
-            if content:
+            # A truncated JSON object (max_tokens cut it mid-line) is the
+            # usual cause of the raw-fragment symptom — recover the partial
+            # line instead of reading the JSON wrapper aloud.
+            recovered = _recover_json_text(content, text_key)
+            if recovered is not None:
+                data = {text_key: recovered}
+            elif content:
                 data = {text_key: content}
             else:
                 raise
