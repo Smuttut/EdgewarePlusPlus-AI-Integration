@@ -67,8 +67,8 @@ class ForcedViewPopup:
         # Scale proportionally to fit within the border-inset content box (contain).
         # Window = content + 2*border, so the image fills its box exactly (no
         # aspect-ratio skew) and the border never clips the picture.
-        disp_w = self.width - 2 * self.border
-        disp_h = self.height - 2 * self.border
+        disp_w = target_w - 2 * self.border
+        disp_h = target_h - 2 * self.border
         scale_w = disp_w / source_width
         scale_h = disp_h / source_height
         scale = min(scale_w, scale_h)
