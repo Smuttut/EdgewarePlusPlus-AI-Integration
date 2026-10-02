@@ -1534,10 +1534,11 @@ class AIController:
         try:
             # Synthesis already ran in each caller's thread; only the actual
             # emission is serialized here, so lines stay back-to-back.
-            # T3: cap playback at 120s so a wedged mpv (libmpv-2.dll) can't hold
-            # _tts_playback_lock — and every caller that waits on it — for 10 min.
+            # T3: cap playback at 600s so a wedged mpv (libmpv-2.dll) can't hold
+            # _tts_playback_lock — and every caller that waits on it — forever.
+            # 600s keeps long, slow TTS lines fully intact (no mid-line cutoffs).
             with self._tts_playback_lock:
-                play_audio_file(tmp_path, volume=self.settings.ai_tts_volume, timeout=120)
+                play_audio_file(tmp_path, volume=self.settings.ai_tts_volume, timeout=600)
         finally:
             with self._tts_active_lock:
                 self._tts_active_count -= 1
