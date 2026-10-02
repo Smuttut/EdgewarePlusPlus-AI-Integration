@@ -1024,6 +1024,18 @@ class AIController:
         self._forced_view_turns_since_last = 0
         self._last_forced_view_time = 0.0
 
+        # ── Turn-thread stall diagnostics ──
+        # The whole AI layer runs in ONE turn thread (gated by _ai_turn_lock).
+        # A wedged unbounded call (pocket-tts synth / mpv playback / vision)
+        # freezes XP, level-ups, bursts, spam-close, and the AI log at once.
+        # These fields let _turn_step() timestamp each stage of a turn, and let
+        # _turn_watchdog() (a SEPARATE thread — the turn thread may be the one
+        # wedged) log the last stage reached if a turn outlives its budget.
+        self._turn_id = 0            # increments once per turn (log correlation)
+        self._turn_active = False    # True while a turn thread is running
+        self._turn_start = 0.0       # time.time() at turn start
+        self._last_step = "idle"     # last named stage the turn thread reached
+
         # ─── Character card & system prompt ───
         self.character_card = self._load_character_card()
         self.experience_card = self._load_experience_card()
@@ -2582,7 +2594,9 @@ class AIController:
         # the image's mood name + theme so the model reads anatomy in context
         mood_name, mood_theme = self._image_mood_theme(img_name)
         prompt = self._build_forced_view_prompt(self.state.corruption_level, mood_name, mood_theme)
+        self._turn_step("fv vision start")
         result = self._query_vision(str(img_path), prompt)
+        self._turn_step("fv vision done")
         comment = "Look at this~ Isn't it beautiful~"
         if result and result.get("comment"):
             comment = result["comment"]
@@ -2599,6 +2613,7 @@ class AIController:
                 os.close(fd)
                 loop = asyncio.new_event_loop()
                 asyncio.set_event_loop(loop)
+                self._turn_step("fv tts synth start")
                 # Engine chain: pocket-tts → audio.cpp → edge-tts (each failure falls through)
                 if self.settings.ai_pocket_tts_enabled:
                     from pocket_tts_engine import get_engine
@@ -2631,6 +2646,7 @@ class AIController:
                 else:
                     communicate = edge_tts.Communicate(text, voice)
                     loop.run_until_complete(communicate.save(tmp_path))
+                self._turn_step("fv tts synth done")
                 loop.close()
             except Exception as e:
                 logging.warning(f"Forced view TTS generation failed: {e}")
@@ -2656,11 +2672,15 @@ class AIController:
             # Wait for any in-flight TTS (a queued worker line) to finish so forced
             # view never overlaps the queue. The worker waits for us in return via
             # _forced_view_playing, so exactly one audio source plays at a time.
+            self._turn_step("fv wait_tts_idle start")
             self._wait_tts_idle()
+            self._turn_step("fv wait_tts_idle done")
             self._forced_view_playing = True
             try:
                 root.after(0, _spawn_popup)
+                self._turn_step("fv play start")
                 self._play_tts_file(tmp_path)
+                self._turn_step("fv play done")
             finally:
                 self._forced_view_playing = False
             try:
@@ -2670,6 +2690,41 @@ class AIController:
         else:
             # TTS disabled or synthesis failed: no audio to sync to — show now.
             root.after(0, _spawn_popup)
+
+    def _turn_step(self, label: str) -> None:
+        """Timestamp a stage within the current turn thread.
+
+        Lets a wedged turn be read straight off the log: the LAST step logged
+        before the log goes silent is the call that stalled. Each line carries
+        the turn id (correlate interleaved turns) and seconds since turn start.
+        """
+        elapsed = time.time() - self._turn_start
+        self._last_step = label
+        logging.info(f"TURN[{self._turn_id}] {label} (+{elapsed:.1f}s)")
+
+    def _turn_watchdog(self) -> None:
+        """Separate thread: fire if the turn outlives its budget.
+
+        Runs on its OWN thread because the turn thread is exactly the one that
+        may be wedged (e.g. stuck inside _run_forced_view's pocket-tts synth /
+        mpv playback / vision call). If the turn thread were alive it would be
+        doing work; a turn still marked active past the budget means it is stuck
+        somewhere — so we log the last named step reached (the wedge location).
+        aiTurnWatchdogMs = 0 disables the watchdog.
+        """
+        budget_ms = int(getattr(self.settings, "ai_turn_watchdog_ms", 120000) or 0)
+        if budget_ms <= 0:
+            return
+        try:
+            time.sleep(budget_ms / 1000.0)
+        except Exception:
+            return
+        if self._turn_active:
+            total = time.time() - self._turn_start
+            logging.warning(
+                f"TURN[{self._turn_id}] STILL RUNNING after {total:.1f}s "
+                f"(watchdog={budget_ms}ms) — last step: {self._last_step}"
+            )
 
     def run_turn(self, root) -> None:
         """Run one turn tick (background thread): bursts, spam closes, XP,
@@ -2687,8 +2742,20 @@ class AIController:
 
     def _run_turn_thread(self, root) -> None:
         try:
+            # ── Turn-thread stall diagnostics: stamp start + launch watchdog ──
+            # The watchdog runs on its own thread (the turn thread is exactly
+            # the one that may wedge) and reports the last named step if we
+            # overrun the aiTurnWatchdogMs budget.
+            self._turn_id += 1
+            self._turn_start = time.time()
+            self._last_step = "turn start"
+            self._turn_active = True
+            Thread(target=self._turn_watchdog, daemon=True).start()
+            self._turn_step("turn start")
+
             # Update burst timers (decrement, end expired bursts)
             self._update_bursts()
+            self._turn_step("bursts done")
 
 
             # Pack mode: announce level-ups via a prompt-based TTS line (the
@@ -2769,6 +2836,7 @@ class AIController:
                         self.settings.moving_chance = min(self.settings.ai_corruption_moving_spam_cap, max(5, floor["movingChance"]))
 
             # Forced View: auto-trigger based on frequency setting + time cap
+            self._turn_step("forced_view check")
             self._forced_view_turns_since_last += 1
             if self.settings.ai_forced_view_enabled and self._forced_view_turns_since_last >= self.settings.ai_forced_view_frequency:
                 # Time-based cap: don't fire if not enough seconds have passed
@@ -2776,7 +2844,9 @@ class AIController:
                 if time.time() - self._last_forced_view_time >= fv_min_interval:
                     self._forced_view_turns_since_last = 0
                     self._last_forced_view_time = time.time()
+                    self._turn_step("forced_view enter")
                     self._run_forced_view(root)
+                    self._turn_step("forced_view done")
                     logging.info(f"AI forced view auto-triggered (every {self.settings.ai_forced_view_frequency} turns)")
             else:
                 # Reset moving speech flag when not spam-closing
@@ -2819,6 +2889,9 @@ class AIController:
                     logging.info(f"AI mood change: {removed} → {added}, active: {current_moods}")
                 self._previous_moods = current_moods
         finally:
+            self._turn_step("turn done")
+            self._turn_active = False
+            self._last_step = "idle"
             self._ai_turn_lock.release()
 
     def set_last_displayed_image(self, image_name: str) -> None:

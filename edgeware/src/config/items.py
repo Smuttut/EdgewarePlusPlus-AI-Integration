@@ -270,6 +270,7 @@ CONFIG_ITEMS = {
     "ai_forced_view_max_size": Item("aiForcedViewMaxSize", NONNEGATIVE, IntVar, int),
     "ai_forced_view_min_interval": Item("aiForcedViewMinInterval", NONNEGATIVE, IntVar, int),
     "ai_forced_view_border": Item("aiForcedViewBorder", NONNEGATIVE, IntVar, int),
+    "ai_turn_watchdog_ms": Item("aiTurnWatchdogMs", NONNEGATIVE, IntVar, int),
     # AI Forced TTS
     "ai_forced_tts_frequency": Item("aiForcedTtsFrequency", NONNEGATIVE, IntVar, int),
     "ai_forced_tts_min_interval": Item("aiForcedTtsMinInterval", NONNEGATIVE, IntVar, int),

@@ -155,6 +155,7 @@
   "aiForcedViewMaxSize": 70,
   "aiForcedViewMinInterval": 20,
   "aiForcedViewBorder": 6,
+  "aiTurnWatchdogMs": 120000,
   "aiForcedTtsFrequency": 8,
   "aiForcedTtsMinInterval": 15,
   "aiTtsEnabled": 1,

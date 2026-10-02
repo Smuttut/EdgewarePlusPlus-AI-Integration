@@ -212,6 +212,15 @@ class AIControllerTab(ScrollFrame):
         set_enabled_when(fv_border_entry, enabled=(vars.ai_forced_view_enabled, True))
         ConfigMessage(fv_section, "(default: 6, 0 = no border, color follows the active UI theme)").pack()
 
+        # Turn watchdog (stall diagnostics): log the last turn stage if a turn
+        # runs longer than this (a wedge in pocket-tts synth / mpv / vision).
+        fw_frame = Frame(fv_section)
+        fw_frame.pack(fill="x", pady=2)
+        Label(fw_frame, text="Turn watchdog (ms):").pack(side="left", padx=2)
+        fw_entry = Entry(fw_frame, textvariable=vars.ai_turn_watchdog_ms, width=8)
+        fw_entry.pack(side="left", padx=2)
+        ConfigMessage(fv_section, "(default: 120000, 0 = off; warns if a turn stalls past this)").pack()
+
         # ── TTS section ──
         tts_section = ConfigSection(
             self.viewPort,
