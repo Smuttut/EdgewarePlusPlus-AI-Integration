@@ -1479,16 +1479,23 @@ class AIController:
             if text in self._tts_queue or text in self._spoken_lines:
                 return
 
-            # Cap queue — drop oldest if full
+            # Cap queue — drop oldest if full (T2: visible warning so a clogging
+            # queue is diagnosable, not silent).
             if len(self._tts_queue) >= self._TTS_QUEUE_MAX:
                 dropped = self._tts_queue.popleft()
-                logging.debug(f"TTS queue full, dropped: {dropped[:40]}...")
+                logging.warning(f"TTS queue full (≥{self._TTS_QUEUE_MAX}), dropped oldest: {dropped[:40]}...")
 
             self._spoken_lines.append(text)
             self._tts_queue.append(text)
 
     def _tts_play_loop(self) -> None:
-        """Persistent TTS play loop — runs continuously, draining the queue."""
+        """Persistent TTS play loop — runs continuously, draining the queue.
+
+        T2 resilience: the per-item body is try/except'd so a single bad item
+        (a synthesis/playback that raises) logs and the loop continues instead
+        of dying. A dead worker would clog _wait_tts_idle() (30s cap) and the
+        whole queue.
+        """
         while True:
             # Wait while forced view is playing to prevent overlap
             if self._forced_view_playing:
@@ -1505,9 +1512,15 @@ class AIController:
                     continue
                 text = self._tts_queue.popleft()
 
-            logging.debug(f"TTS playing: {text[:50]}...")
+            logging.debug(f"TTS worker: start ({len(text)} chars)")
             self._tts_playing = True
-            self._speak_tts_sync(text)
+            item_start = time.time()
+            try:
+                self._speak_tts_sync(text)
+                logging.debug(f"TTS worker: done (+{time.time() - item_start:.1f}s)")
+            except Exception as e:
+                # T2: a bad item must not kill the worker — log and keep draining.
+                logging.warning(f"TTS worker: item failed (+{time.time() - item_start:.1f}s, {e})")
             # Small gap between TTS lines to prevent audio driver overlap
             time.sleep(self._TTS_GAP_SECONDS)
 
@@ -1521,8 +1534,10 @@ class AIController:
         try:
             # Synthesis already ran in each caller's thread; only the actual
             # emission is serialized here, so lines stay back-to-back.
+            # T3: cap playback at 120s so a wedged mpv (libmpv-2.dll) can't hold
+            # _tts_playback_lock — and every caller that waits on it — for 10 min.
             with self._tts_playback_lock:
-                play_audio_file(tmp_path, volume=self.settings.ai_tts_volume)
+                play_audio_file(tmp_path, volume=self.settings.ai_tts_volume, timeout=120)
         finally:
             with self._tts_active_lock:
                 self._tts_active_count -= 1
@@ -1584,7 +1599,12 @@ class AIController:
                 cleanup_symbols = getattr(self.settings, "ai_tts_cleanup_symbols", "~")
                 engine = get_engine(builtin_voice=builtin_voice, clone_voice=clone_voice, voice_file=voice_file, voice_source=voice_source, cleanup_symbols=cleanup_symbols)
 
-                if engine.synthesize(text, tmp_path):
+                # T3: bound the inference (a wedged GPU/CUDA call would otherwise
+                # hold the engine lock — and this thread — indefinitely).
+                done, syn = self._run_bounded(engine.synthesize, text, tmp_path, timeout=90, what="TTS [pocket-tts] synth")
+                if isinstance(syn, Exception):
+                    raise syn
+                if done and syn:
                     elapsed = time.time() - start
                     logging.info(f"TTS [pocket-tts]: synthesized in {elapsed:.2f}s")
 
@@ -1621,8 +1641,13 @@ class AIController:
                 # the client writes straight to the final path with no rename.
                 fd2, wav_path = tempfile.mkstemp(suffix=".wav")
                 os.close(fd2)
-                if synthesize(url, model, voice, text, wav_path,
-                              clone_ref_path=clone_ref, reference_text=transcript):
+                done, ac = self._run_bounded(
+                    lambda: synthesize(url, model, voice, text, wav_path,
+                                       clone_ref_path=clone_ref, reference_text=transcript),
+                    timeout=90, what="TTS [audiocpp] synth")
+                if isinstance(ac, Exception):
+                    raise ac
+                if done and ac:
                     elapsed = time.time() - start
                     logging.info(f"TTS [audiocpp]: played after {elapsed:.2f}s")
                     self._play_tts_file(wav_path)
@@ -2611,8 +2636,9 @@ class AIController:
                 text = self._clean_tts_symbols(comment)
                 fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
                 os.close(fd)
-                loop = asyncio.new_event_loop()
-                asyncio.set_event_loop(loop)
+                # T3: a wedged engine (pocket-tts inference holding its lock, an
+                # audio.cpp server that never answers, or an edge-tts websocket
+                # that stalls) must not freeze the turn thread. Each is bounded.
                 self._turn_step("fv tts synth start")
                 # Engine chain: pocket-tts → audio.cpp → edge-tts (each failure falls through)
                 if self.settings.ai_pocket_tts_enabled:
@@ -2622,10 +2648,24 @@ class AIController:
                     voice_file = getattr(self.settings, "ai_pocket_tts_voice_file", "") or ""
                     voice_source = getattr(self.settings, "ai_pocket_tts_voice_source", "") or "builtin"
                     engine = get_engine(builtin_voice=builtin_voice, clone_voice=clone_voice, voice_file=voice_file, voice_source=voice_source)
-                    if not engine.synthesize(text, tmp_path):
+                    done, syn = self._run_bounded(engine.synthesize, text, tmp_path, timeout=90, what="fv [pocket-tts] synth")
+                    if isinstance(syn, Exception):
+                        raise syn
+                    if not (done and syn):
                         # Fall back to edge-tts
-                        communicate = edge_tts.Communicate(text, voice)
-                        loop.run_until_complete(communicate.save(tmp_path))
+                        def _edge():
+                            _loop = asyncio.new_event_loop()
+                            asyncio.set_event_loop(_loop)
+                            try:
+                                communicate = edge_tts.Communicate(text, voice)
+                                _loop.run_until_complete(communicate.save(tmp_path))
+                            finally:
+                                _loop.close()
+                        edone, _ = self._run_bounded(_edge, timeout=60, what="fv [edge-tts] synth")
+                        if isinstance(_, Exception):
+                            raise _
+                        if not edone:
+                            raise TimeoutError("edge-tts fallback did not finish in time")
                 elif self.settings.ai_audiocpp_enabled:
                     from audiocpp_client import synthesize
                     from paths import Data
@@ -2638,16 +2678,42 @@ class AIController:
                     ac_clone_ref = str(Data.CLONES_DIR / ac_clone) if (ac_src == "clone" and ac_clone) else None
                     if ac_clone_ref and not os.path.isfile(ac_clone_ref):
                         ac_clone_ref = None
-                    if not synthesize(url, model, ac_voice, text, tmp_path,
-                                      clone_ref_path=ac_clone_ref, reference_text=ac_transcript):
+                    done, ac = self._run_bounded(
+                        lambda: synthesize(url, model, ac_voice, text, tmp_path,
+                                           clone_ref_path=ac_clone_ref, reference_text=ac_transcript),
+                        timeout=90, what="fv [audiocpp] synth")
+                    if isinstance(ac, Exception):
+                        raise ac
+                    if not (done and ac):
                         # Fall back to edge-tts
-                        communicate = edge_tts.Communicate(text, voice)
-                        loop.run_until_complete(communicate.save(tmp_path))
+                        def _edge():
+                            _loop = asyncio.new_event_loop()
+                            asyncio.set_event_loop(_loop)
+                            try:
+                                communicate = edge_tts.Communicate(text, voice)
+                                _loop.run_until_complete(communicate.save(tmp_path))
+                            finally:
+                                _loop.close()
+                        edone, _ = self._run_bounded(_edge, timeout=60, what="fv [edge-tts] synth")
+                        if isinstance(_, Exception):
+                            raise _
+                        if not edone:
+                            raise TimeoutError("edge-tts fallback did not finish in time")
                 else:
-                    communicate = edge_tts.Communicate(text, voice)
-                    loop.run_until_complete(communicate.save(tmp_path))
+                    def _edge():
+                        _loop = asyncio.new_event_loop()
+                        asyncio.set_event_loop(_loop)
+                        try:
+                            communicate = edge_tts.Communicate(text, voice)
+                            _loop.run_until_complete(communicate.save(tmp_path))
+                        finally:
+                            _loop.close()
+                    edone, _ = self._run_bounded(_edge, timeout=60, what="fv [edge-tts] synth")
+                    if isinstance(_, Exception):
+                        raise _
+                    if not edone:
+                        raise TimeoutError("edge-tts synth did not finish in time")
                 self._turn_step("fv tts synth done")
-                loop.close()
             except Exception as e:
                 logging.warning(f"Forced view TTS generation failed: {e}")
                 tmp_path = None
@@ -2725,6 +2791,32 @@ class AIController:
                 f"TURN[{self._turn_id}] STILL RUNNING after {total:.1f}s "
                 f"(watchdog={budget_ms}ms) — last step: {self._last_step}"
             )
+
+    def _run_bounded(self, fn, *args, timeout: float = 90.0, what: str = "TTS synth") -> tuple:
+        """Run fn(*args) in a daemon thread; join for at most `timeout` seconds.
+
+        Returns (completed, value): (True, fn's result) if it finished in time
+        (value is the result, or an Exception if it raised), else (False, None)
+        — a wedged call (a pocket-tts inference that never returns, or an
+        edge-tts websocket that stalls mid-stream) becomes a bounded skip instead
+        of a multi-minute freeze of the turn thread. The call keeps running in
+        the background (daemon, GC'd with the process) but no longer holds us.
+        """
+        box = {}
+
+        def _runner():
+            try:
+                box["r"] = fn(*args)
+            except Exception as e:
+                box["r"] = e  # surface as failure, don't lose the error
+
+        th = Thread(target=_runner, daemon=True)
+        th.start()
+        th.join(timeout)
+        if th.is_alive():
+            logging.warning(f"{what} TIMEOUT after {timeout:.0f}s — skipping (the call keeps running detached)")
+            return (False, None)
+        return (True, box.get("r"))
 
     def run_turn(self, root) -> None:
         """Run one turn tick (background thread): bursts, spam closes, XP,
