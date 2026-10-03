@@ -44,6 +44,9 @@ class _PendingTts:
     text: str
     tag: str = "ai"
     first_message: bool = False
+    priority: bool = False      # Stage 2: jump the queue (burst start/end)
+    on_play: Any = None         # Stage 2: fire when playback starts (player thread)
+    on_done: Any = None         # Stage 2: fire when playback finishes (reserved)
 
 
 @dataclass
@@ -52,6 +55,9 @@ class _ReadyTts:
     tag: str
     file_path: str
     first_message: bool = False
+    priority: bool = False      # Stage 2: carried through — appendleft into _ready
+    on_play: Any = None         # Stage 2: fired by the player before playback
+    on_done: Any = None         # Stage 2: fired by the player after playback
 
 
 
@@ -1327,7 +1333,9 @@ class AIController:
         if self.settings.ai_tts_enabled and self.character_card.first_message:
             first_msg = self.character_card.first_message
             logging.info(f"Character first message: {first_msg}")
-            self._enqueue_tts(first_msg)
+            # Stage 2: first_message flag — the player releases _first_message_playing
+            # when THIS item finishes (a failed synth releases it in the producer).
+            self._enqueue_tts(first_msg, tag="welcome", first_message=True)
             # Lock: block AI speak actions until first message finishes
             self._first_message_playing = True
 
@@ -1463,26 +1471,32 @@ class AIController:
                 logging.info("Hypno burst ended")
             elif burst_type == "buttonless":
                 logging.info("Buttonless burst ended — generating end tease")
-                # Generate the end tease FIRST, wait for it to be ready to play,
-                # THEN clear the screen — so "buttons are back" lands with the clear.
-                end_ready = Event()
+                # Stage 2: "buttons are back" JUMPS the TTS queue (priority) and
+                # the screen clears WHEN the line plays (on_play) — voice and
+                # button-restore sync, and the turn thread never blocks on the
+                # AI generation (no ready-event wait). The burst re-arm cooldown is
+                # set NOW (deterministic); the spam close-cooldown lives in the
+                # callback since it guards the closes the callback performs.
+                self._burst_cooldown = 8
+                def on_burst_end_play():
+                    self.settings.buttonless = False
+                    self.settings.clickthrough_enabled = False  # Restore clickability
+                    self.settings.timeout_enabled = False
+                    self.settings.moving_chance = 0
+                    # Close all popups — skip recording close times to avoid false spam XP
+                    self.state.close_all_popups(silent=True)
+                    # Spam cooldown so the force-close (or lingering closes) don't award spam XP
+                    self._spam_cooldown = 8
+                    logging.info("Buttonless burst END (settings reset + popups closed at playback)")
                 if self.settings.ai_tts_enabled:
                     user_sex = getattr(self.settings, "user_sex", "not_set")
                     fallback = "Buttons are back~ Close them all now, baby~" if user_sex == "girl" else "Buttons are back~ Close them all now~"
                     Thread(target=self._generate_burst_tts,
-                           args=("end", fallback, end_ready.set), daemon=True).start()
-                    end_ready.wait(timeout=20)  # gen waits for AI lock first; 20s worst case
-                # Reset buttonless settings
-                self.settings.buttonless = False
-                self.settings.clickthrough_enabled = False  # Restore clickability
-                self.settings.timeout_enabled = False
-                self.settings.moving_chance = 0
-                # Close all popups — skip recording close times to avoid false spam XP
-                self.state.close_all_popups(silent=True)
-                # Spam cooldown so the force-close (or lingering closes) don't award spam XP
-                self._spam_cooldown = 8
-                # Burst cooldown so the end can't immediately re-trigger a new burst
-                self._burst_cooldown = 8
+                           args=("end", fallback),
+                           kwargs={"on_play": on_burst_end_play}, daemon=True).start()
+                else:
+                    # TTS off: state applies at event time (old behavior)
+                    on_burst_end_play()
 
 
     # TTS pipeline constants
@@ -1490,13 +1504,20 @@ class AIController:
     _READY_MAX = 6      # max synthesized files awaiting playback
     _TTS_GAP_SECONDS = 0.3
 
-    def _enqueue_tts(self, text: str, *, first_message: bool = False) -> None:
+    def _enqueue_tts(self, text: str, *, tag: str = "ai", first_message: bool = False,
+                     priority: bool = False, on_play: Any = None, on_done: Any = None) -> None:
         """Enqueue a line for the synth-ahead TTS pipeline. No overlap of audio.
         While the first message is playing, AI speak actions are silently skipped.
 
         The producer synthesizes the line in the background (overlapping whatever
         is playing), so the voice is ready by the time it is due — and nothing
-        blocks on synthesis."""
+        blocks on synthesis.
+
+        Stage 2: `tag` identifies the line's source in logs (burst_start, level,
+        forced_tts, ...); `priority` lines jump the queue to play next; `on_play`
+        fires in the player thread when the line STARTS playing (event state
+        changes sync with the voice); `on_done` fires when playback finishes.
+        """
         # Skip AI speak actions while first message is still playing
         if self._first_message_playing and not first_message:
             return
@@ -1517,7 +1538,8 @@ class AIController:
                 logging.warning(f"TTS queue full (≥{self._TTS_QUEUE_MAX}), dropped oldest: {dropped.text[:40]}...")
 
             self._spoken_lines.append(text)
-            self._tts_queue.append(_PendingTts(text=text, first_message=first_message))
+            self._tts_queue.append(_PendingTts(text=text, tag=tag, first_message=first_message,
+                                               priority=priority, on_play=on_play, on_done=on_done))
 
     def _tts_play_loop(self) -> None:
         """Persistent TTS player (consumer) — plays finished audio files in order.
@@ -1548,6 +1570,16 @@ class AIController:
             self._tts_inflight = True
             item_start = time.time()
             try:
+                # Stage 2: fire the item's on_play callback at playback start —
+                # event state (burst buttons, popup clear) syncs with the voice.
+                # Runs in the player thread; try/except'd (T2) so a callback
+                # failure can't kill the player.
+                if item.on_play:
+                    try:
+                        item.on_play()
+                        logging.debug(f"TTS worker: on_play fired ({item.tag})")
+                    except Exception as e:
+                        logging.warning(f"TTS worker: on_play failed ({item.tag}, {e})")
                 self._play_tts_file(item.file_path)
                 logging.debug(f"TTS worker: done (+{time.time() - item_start:.1f}s)")
             except Exception as e:
@@ -1564,6 +1596,14 @@ class AIController:
             if item.first_message:
                 # First message is done — unlock AI speak actions
                 self._first_message_playing = False
+            # Stage 2: fire on_done at playback end (reserved hook — no items
+            # use it yet; e.g. a future "burst fully over" state).
+            if item.on_done:
+                try:
+                    item.on_done()
+                    logging.debug(f"TTS worker: on_done fired ({item.tag})")
+                except Exception as e:
+                    logging.warning(f"TTS worker: on_done failed ({item.tag}, {e})")
 
     def _play_tts_file(self, tmp_path: str) -> None:
         """Play a generated MP3; the playback lock guarantees one audio source at a time (queue worker, forced view, burst)."""
@@ -1648,7 +1688,17 @@ class AIController:
         """
         while True:
             with self._tts_lock:
-                item = self._tts_queue.popleft() if self._tts_queue else None
+                # Stage 2: a priority line (burst start/end) jumps the queue —
+                # synthesize it first so it can play next.
+                item = None
+                if self._tts_queue:
+                    for i, p in enumerate(self._tts_queue):
+                        if p.priority:
+                            item = p
+                            del self._tts_queue[i]
+                            break
+                    if item is None:
+                        item = self._tts_queue.popleft()
             if item is None:
                 time.sleep(0.1)
                 continue
@@ -1670,13 +1720,35 @@ class AIController:
                 path = self._synthesize(item.text)
                 if path:
                     with self._ready_lock:
-                        self._ready.append(_ReadyTts(tag=item.tag, file_path=path, first_message=item.first_message))
-                    logging.debug(f"TTS synth: done (+{time.time() - synth_start:.1f}s)")
+                        if item.priority:
+                            # Stage 2: jump to the front of the ready buffer so
+                            # the priority line plays NEXT (before queued lines).
+                            self._ready.appendleft(_ReadyTts(tag=item.tag, file_path=path,
+                                                             first_message=item.first_message,
+                                                             priority=item.priority,
+                                                             on_play=item.on_play,
+                                                             on_done=item.on_done))
+                        else:
+                            self._ready.append(_ReadyTts(tag=item.tag, file_path=path,
+                                                         first_message=item.first_message,
+                                                         priority=item.priority,
+                                                         on_play=item.on_play,
+                                                         on_done=item.on_done))
+                    logging.debug(f"TTS synth: ready {item.tag} (+{time.time() - synth_start:.1f}s)")
                 else:
                     logging.debug(f"TTS synth: skipped/failed (+{time.time() - synth_start:.1f}s)")
+                    if item.first_message:
+                        # L47i: a failed first-message synth must not silence the AI
+                        # forever — release the speak gate (the player only releases
+                        # items it actually plays).
+                        self._first_message_playing = False
+                        logging.info("TTS synth: first message failed — speak gate released")
             except Exception as e:
                 # T2: a bad item must not kill the producer — log and keep going.
                 logging.warning(f"TTS synth: item failed (+{time.time() - synth_start:.1f}s, {e})")
+                if item.first_message:
+                    self._first_message_playing = False
+                    logging.info("TTS synth: first message errored — speak gate released")
 
     def _synthesize(self, text: str) -> str | None:
         """Synthesize text with the selected TTS engine and return the audio file path.
@@ -2143,11 +2215,13 @@ class AIController:
         )
         return self.build_session_prompt(task_text)
     
-    def _generate_burst_tts(self, phase: str, fallback_line: str, on_queued=None) -> None:
+    def _generate_burst_tts(self, phase: str, fallback_line: str, on_queued=None, on_play: Any = None) -> None:
         """Make a lightweight text-only API call to generate a burst TTS line.
         
         phase: 'start' or 'end'.
         fallback_line: used if the API call fails or times out.
+        on_play: Stage 2 — fired by the player when the line STARTS playing
+        (the burst state change syncs with the voice).
         """
         api_url = self.settings.ai_api_url
         api_key = self.settings.ai_api_key
@@ -2187,13 +2261,15 @@ class AIController:
                 content = result["choices"][0]["message"]["content"]
                 parsed = self._parse_json_content(content)
                 line = parsed.get("text", fallback_line)
-                self._enqueue_tts(line)
+                # Stage 2: burst lines jump the queue and fire on_play at playback
+                self._enqueue_tts(line, tag=f"burst_{phase}", priority=True, on_play=on_play)
                 logging.info(f"Burst {phase} TTS: {line}")
                 if on_queued:
                     on_queued()
         except Exception as e:
             logging.debug(f"Burst TTS API failed ({phase}): {e}")
-            self._enqueue_tts(fallback_line)
+            # Stage 2: the fallback line gets the same jump + callback
+            self._enqueue_tts(fallback_line, tag=f"burst_{phase}", priority=True, on_play=on_play)
             if on_queued:
                 on_queued()
     
@@ -2741,95 +2817,17 @@ class AIController:
 
         # Speak the tease — generate MP3 first so popup syncs with audio start
         if self.settings.ai_tts_enabled:
-            try:
-                import os
-                import tempfile
-                import edge_tts  # lazy: optional dep — a missing package shouldn't kill TTS
-                voice = getattr(self.settings, "ai_tts_voice", None) or "en-US-AvaMultilingualNeural"
-                text = self._clean_tts_symbols(comment)
-                fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
-                os.close(fd)
-                # T3: a wedged engine (pocket-tts inference holding its lock, an
-                # audio.cpp server that never answers, or an edge-tts websocket
-                # that stalls) must not freeze the turn thread. Each is bounded.
-                self._turn_step("fv tts synth start")
-                # Engine chain: pocket-tts → audio.cpp → edge-tts (each failure falls through)
-                if self.settings.ai_pocket_tts_enabled:
-                    from pocket_tts_engine import get_engine
-                    builtin_voice = getattr(self.settings, "ai_pocket_tts_builtin_voice", "") or "alba"
-                    clone_voice = getattr(self.settings, "ai_pocket_tts_clone_voice", "") or ""
-                    voice_file = getattr(self.settings, "ai_pocket_tts_voice_file", "") or ""
-                    voice_source = getattr(self.settings, "ai_pocket_tts_voice_source", "") or "builtin"
-                    engine = get_engine(builtin_voice=builtin_voice, clone_voice=clone_voice, voice_file=voice_file, voice_source=voice_source)
-                    done, syn = self._run_bounded(engine.synthesize, text, tmp_path, timeout=90, what="fv [pocket-tts] synth")
-                    if isinstance(syn, Exception):
-                        raise syn
-                    if not (done and syn):
-                        # Fall back to edge-tts
-                        def _edge():
-                            _loop = asyncio.new_event_loop()
-                            asyncio.set_event_loop(_loop)
-                            try:
-                                communicate = edge_tts.Communicate(text, voice)
-                                _loop.run_until_complete(communicate.save(tmp_path))
-                            finally:
-                                _loop.close()
-                        edone, _ = self._run_bounded(_edge, timeout=60, what="fv [edge-tts] synth")
-                        if isinstance(_, Exception):
-                            raise _
-                        if not edone:
-                            raise TimeoutError("edge-tts fallback did not finish in time")
-                elif self.settings.ai_audiocpp_enabled:
-                    from audiocpp_client import synthesize
-                    from paths import Data
-                    url = getattr(self.settings, "ai_audiocpp_server_url", "") or "http://127.0.0.1:8080"
-                    model = getattr(self.settings, "ai_audiocpp_model", "") or "pocket-tts"
-                    ac_voice = getattr(self.settings, "ai_audiocpp_voice", "") or ""
-                    ac_src = getattr(self.settings, "ai_audiocpp_voice_source", "") or "builtin"
-                    ac_clone = getattr(self.settings, "ai_audiocpp_clone_voice", "") or ""
-                    ac_transcript = getattr(self.settings, "ai_audiocpp_clone_transcript", "") or ""
-                    ac_clone_ref = str(Data.CLONES_DIR / ac_clone) if (ac_src == "clone" and ac_clone) else None
-                    if ac_clone_ref and not os.path.isfile(ac_clone_ref):
-                        ac_clone_ref = None
-                    done, ac = self._run_bounded(
-                        lambda: synthesize(url, model, ac_voice, text, tmp_path,
-                                           clone_ref_path=ac_clone_ref, reference_text=ac_transcript),
-                        timeout=90, what="fv [audiocpp] synth")
-                    if isinstance(ac, Exception):
-                        raise ac
-                    if not (done and ac):
-                        # Fall back to edge-tts
-                        def _edge():
-                            _loop = asyncio.new_event_loop()
-                            asyncio.set_event_loop(_loop)
-                            try:
-                                communicate = edge_tts.Communicate(text, voice)
-                                _loop.run_until_complete(communicate.save(tmp_path))
-                            finally:
-                                _loop.close()
-                        edone, _ = self._run_bounded(_edge, timeout=60, what="fv [edge-tts] synth")
-                        if isinstance(_, Exception):
-                            raise _
-                        if not edone:
-                            raise TimeoutError("edge-tts fallback did not finish in time")
-                else:
-                    def _edge():
-                        _loop = asyncio.new_event_loop()
-                        asyncio.set_event_loop(_loop)
-                        try:
-                            communicate = edge_tts.Communicate(text, voice)
-                            _loop.run_until_complete(communicate.save(tmp_path))
-                        finally:
-                            _loop.close()
-                    edone, _ = self._run_bounded(_edge, timeout=60, what="fv [edge-tts] synth")
-                    if isinstance(_, Exception):
-                        raise _
-                    if not edone:
-                        raise TimeoutError("edge-tts synth did not finish in time")
-                self._turn_step("fv tts synth done")
-            except Exception as e:
-                logging.warning(f"Forced view TTS generation failed: {e}")
-                tmp_path = None
+            # Stage 2: route the forced view through the SAME unified engine chain
+            # (pocket-tts → audio.cpp → edge-tts, each T3-bounded) that the synth
+            # producer uses — one engine chain in the file instead of two copies.
+            # _synthesize returns a path on success or None on failure (its own
+            # per-engine try/excepts make a wedged engine non-fatal).
+            self._turn_step("fv tts synth start")
+            tmp_path = self._synthesize(comment)
+            self._turn_step("fv tts synth done")
+            if not tmp_path:
+                logging.warning("Forced view TTS generation failed (unified _synthesize returned None)")
+
 
         def _spawn_popup() -> None:
             """Runs on the main Tk thread (scheduled via root.after).
@@ -3023,23 +3021,27 @@ class AIController:
                     if max_per_level == -1 or current_count < max_per_level:
                         if random.randint(1, 100) <= burst_chance:
                             logging.info(f"Buttonless burst auto-triggered! ({burst_chance}% chance, {burst_turns} turns)")
-                            # Sync the start with the start TTS: wait for playback to be idle,
-                            # generate the line, and only disable buttons once the "buttons are
-                            # gone" line is ready to play (forced-view-style sync).
-                            self._wait_tts_idle()
-                            start_ready = Event()
+                            # Stage 2: the burst line JUMPS the TTS queue (priority)
+                            # and the buttonless state applies WHEN the "buttons are
+                            # gone" line plays (on_play) — voice and buttons sync,
+                            # and the turn thread never blocks on generation.
+                            self._active_bursts["buttonless"] = burst_turns  # timer starts now
+                            self._burst_counts[current_level] = current_count + 1
+                            self._burst_cooldown = 10  # 10 turn cooldown before next burst
+                            def on_burst_start_play():
+                                self.settings.buttonless = True
+                                self.settings.clickthrough_enabled = True
+                                self.settings.timeout_enabled = True
+                                logging.info("Buttonless burst START (buttons disabled at playback)")
                             if self.settings.ai_tts_enabled:
                                 Thread(target=self._generate_burst_tts,
-                                       args=("start", "Now the buttons are gone~", start_ready.set),
+                                       args=("start", "Now the buttons are gone~"),
+                                       kwargs={"on_play": on_burst_start_play},
                                        daemon=True).start()
-                                start_ready.wait(timeout=20)  # gen waits for AI lock first; 20s worst case
-                            self._active_bursts["buttonless"] = burst_turns
-                            self._burst_counts[current_level] = current_count + 1
-                            self.settings.buttonless = True
-                            self.settings.clickthrough_enabled = True
-                            self.settings.timeout_enabled = True
-                            self._burst_cooldown = 10  # 10 turn cooldown before next burst
-                        self.settings.moving_chance = min(self.settings.ai_corruption_moving_spam_cap, max(5, floor["movingChance"]))
+                            else:
+                                # TTS off: state applies at event time (old behavior)
+                                on_burst_start_play()
+                            self.settings.moving_chance = min(self.settings.ai_corruption_moving_spam_cap, max(5, floor["movingChance"]))
 
             # Forced View: auto-trigger based on frequency setting + time cap
             self._turn_step("forced_view check")
