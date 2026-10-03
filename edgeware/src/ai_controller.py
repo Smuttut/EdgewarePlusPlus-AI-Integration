@@ -19,6 +19,7 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import random
 import re
 import time
@@ -35,6 +36,22 @@ from config.themes import THEMES
 from pack import Pack
 from pack.data import CorruptionLevel, MoodSet
 from state import State
+
+
+@dataclass
+class _PendingTts:
+    """A line of TTS text waiting for the synth producer to process it."""
+    text: str
+    tag: str = "ai"
+    first_message: bool = False
+
+
+@dataclass
+class _ReadyTts:
+    """A finished TTS audio file waiting for the player to play it."""
+    tag: str
+    file_path: str
+    first_message: bool = False
 
 
 
@@ -982,11 +999,15 @@ class AIController:
         self.corruption_xp = 0
         self._xp_lock = Lock()
 
-        # TTS queue — prevents overlapping speech
-        self._tts_queue: deque[str] = deque()
+        # TTS pipeline — Stage 1: synth-ahead. Producer (synth loop) turns
+        # enqueued TEXT into audio files while other audio plays; consumer
+        # (play loop) plays finished files. `_ready` is the hand-off buffer.
+        self._tts_queue: deque[_PendingTts] = deque()
+        self._ready: deque[_ReadyTts] = deque()
+        self._ready_lock = Lock()
         self._forced_view_playing: bool = False
         self._tts_lock = Lock()
-        self._tts_playing = False
+        self._tts_inflight = False  # True while synth or play is processing an item
         self._tts_active_count = 0  # audio sources currently playing (worker + forced view)
         self._tts_active_lock = Lock()
         # Single choke point: whoever holds this is the only audio source
@@ -1000,8 +1021,12 @@ class AIController:
         self._spoken_lines: deque[str] = deque(maxlen=6)  # Dedup: track last 6 spoken lines
         self._recent_captions: deque[str] = deque(maxlen=5)  # Rolling: last 5 captions (anti-samey)
 
-        # Start single persistent TTS play loop thread
+        # Start the persistent TTS pipeline: consumer (play) + producer (synth).
+        # The producer synthesizes ahead of playback — a line is already an mp3
+        # by the time the previous line finishes, and synth overlaps other
+        # audio (it never takes the playback lock), so nothing waits on it.
         Thread(target=self._tts_play_loop, daemon=True).start()
+        Thread(target=self._tts_synth_loop, daemon=True).start()
 
         # First message lock: blocks AI speak actions until first message finishes
         self._first_message_playing = False
@@ -1460,15 +1485,20 @@ class AIController:
                 self._burst_cooldown = 8
 
 
-    # TTS queue constants
-    _TTS_QUEUE_MAX = 6  # room for a queued line to survive forced-view's queue clear
+    # TTS pipeline constants
+    _TTS_QUEUE_MAX = 6  # max lines queued for synthesis (backpressure vs the producer)
+    _READY_MAX = 6      # max synthesized files awaiting playback
     _TTS_GAP_SECONDS = 0.3
 
-    def _enqueue_tts(self, text: str) -> None:
-        """Add text to the TTS queue. Only one TTS plays at a time — no overlap.
-        While the first message is playing, AI speak actions are silently skipped."""
+    def _enqueue_tts(self, text: str, *, first_message: bool = False) -> None:
+        """Enqueue a line for the synth-ahead TTS pipeline. No overlap of audio.
+        While the first message is playing, AI speak actions are silently skipped.
+
+        The producer synthesizes the line in the background (overlapping whatever
+        is playing), so the voice is ready by the time it is due — and nothing
+        blocks on synthesis."""
         # Skip AI speak actions while first message is still playing
-        if self._first_message_playing:
+        if self._first_message_playing and not first_message:
             return
 
         with self._tts_lock:
@@ -1476,25 +1506,31 @@ class AIController:
                 return
 
             text = text.strip()
-            if text in self._tts_queue or text in self._spoken_lines:
+            if text in self._spoken_lines or any(p.text == text for p in self._tts_queue):
                 return
 
-            # Cap queue — drop oldest if full (T2: visible warning so a clogging
-            # queue is diagnosable, not silent).
+            # Cap the work queue — drop oldest if full (T2: visible warning so a
+            # clogging queue is diagnosable, not silent). The ready buffer is
+            # backpressured by the producer instead.
             if len(self._tts_queue) >= self._TTS_QUEUE_MAX:
                 dropped = self._tts_queue.popleft()
-                logging.warning(f"TTS queue full (≥{self._TTS_QUEUE_MAX}), dropped oldest: {dropped[:40]}...")
+                logging.warning(f"TTS queue full (≥{self._TTS_QUEUE_MAX}), dropped oldest: {dropped.text[:40]}...")
 
             self._spoken_lines.append(text)
-            self._tts_queue.append(text)
+            self._tts_queue.append(_PendingTts(text=text, first_message=first_message))
 
     def _tts_play_loop(self) -> None:
-        """Persistent TTS play loop — runs continuously, draining the queue.
+        """Persistent TTS player (consumer) — plays finished audio files in order.
+
+        Stage 1: this no longer synthesizes. The producer (_tts_synth_loop)
+        turns queued TEXT into files in the background (overlapping whatever
+        is playing); this loop just plays them. Because a line is usually
+        already an mp3 by the time the previous one ends, voices land
+        back-to-back with no synth wait between them.
 
         T2 resilience: the per-item body is try/except'd so a single bad item
-        (a synthesis/playback that raises) logs and the loop continues instead
-        of dying. A dead worker would clog _wait_tts_idle() (30s cap) and the
-        whole queue.
+        (a failing playback) logs and the loop continues instead of dying. A
+        dead player would clog _wait_tts_drained() (30s cap) and the queue.
         """
         while True:
             # Wait while forced view is playing to prevent overlap
@@ -1502,27 +1538,32 @@ class AIController:
                 time.sleep(0.1)
                 continue
 
-            with self._tts_lock:
-                if not self._tts_queue:
-                    self._tts_playing = False
-                    # First message is done — unlock AI speak actions
-                    self._first_message_playing = False
-                    # Sleep briefly before polling again (persistent thread)
-                    time.sleep(0.1)
-                    continue
-                text = self._tts_queue.popleft()
+            with self._ready_lock:
+                item = self._ready.popleft() if self._ready else None
+            if item is None:
+                time.sleep(0.1)
+                continue
 
-            logging.debug(f"TTS worker: start ({len(text)} chars)")
-            self._tts_playing = True
+            logging.debug(f"TTS worker: start ({item.tag})")
+            self._tts_inflight = True
             item_start = time.time()
             try:
-                self._speak_tts_sync(text)
+                self._play_tts_file(item.file_path)
                 logging.debug(f"TTS worker: done (+{time.time() - item_start:.1f}s)")
             except Exception as e:
-                # T2: a bad item must not kill the worker — log and keep draining.
+                # T2: a bad item must not kill the player — log and keep going.
                 logging.warning(f"TTS worker: item failed (+{time.time() - item_start:.1f}s, {e})")
+            finally:
+                self._tts_inflight = False
             # Small gap between TTS lines to prevent audio driver overlap
             time.sleep(self._TTS_GAP_SECONDS)
+            try:
+                os.unlink(item.file_path)
+            except OSError:
+                pass
+            if item.first_message:
+                # First message is done — unlock AI speak actions
+                self._first_message_playing = False
 
     def _play_tts_file(self, tmp_path: str) -> None:
         """Play a generated MP3; the playback lock guarantees one audio source at a time (queue worker, forced view, burst)."""
@@ -1553,6 +1594,26 @@ class AIController:
                 return
             time.sleep(0.1)
 
+    def _wait_tts_drained(self, timeout: float = 30.0) -> None:
+        """Block until the whole TTS pipeline is caught up, up to timeout.
+
+        Stage 1: waits until the synth producer has processed every enqueued
+        line AND the play loop has finished playing them — pending voices land
+        in front of the forced view, nothing is dropped. Bounded: a stuck
+        pipeline logs + the forced view proceeds (its popup/audio still play)."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            with self._tts_lock:
+                queued = len(self._tts_queue)
+            with self._ready_lock:
+                ready = len(self._ready)
+            with self._tts_active_lock:
+                active = self._tts_active_count > 0
+            if queued == 0 and ready == 0 and not active and not self._forced_view_playing and not self._tts_inflight:
+                return
+            time.sleep(0.1)
+        logging.warning(f"TTS drained after {timeout:.0f}s — pipeline still busy, proceeding anyway")
+
     def _clean_tts_symbols(self, text: str) -> str:
         """Replace user-configured symbols with a pause (period) before TTS synthesis.
 
@@ -1568,9 +1629,62 @@ class AIController:
                 text = text.replace(sym, ".")
         return text
 
-    def _speak_tts_sync(self, text: str) -> None:
-        """Speak text using the selected TTS engine (sync, blocking within the TTS thread)."""
-        import os
+    def _tts_synth_loop(self) -> None:
+        """Persistent TTS synth loop (producer) — turns queued text into audio files.
+
+        Stage 1: synthesizes in the background, overlapping whatever is
+        currently playing (it never takes the playback lock). So a line is
+        ready as an mp3 within a few seconds of the LLM writing it — even
+        while playback is a minute behind or a forced view is showing — and
+        nothing ever blocks on synthesis. The forced-view pause no longer
+        stalls it, because synth and playback are decoupled.
+
+        Backpressure: when the ready buffer is full the producer blocks until
+        the player frees a slot (bounded), so we never grow unbounded.
+
+        T2 resilience: the per-item body is try/except'd — one bad item logs
+        and the loop continues. T3 boundedness is preserved per engine inside
+        _synthesize (a wedged engine can't hold this loop forever).
+        """
+        while True:
+            with self._tts_lock:
+                item = self._tts_queue.popleft() if self._tts_queue else None
+            if item is None:
+                time.sleep(0.1)
+                continue
+
+            # Backpressure: wait for a free slot in the ready buffer (bounded).
+            deadline = time.time() + 120.0
+            while time.time() < deadline:
+                with self._ready_lock:
+                    if len(self._ready) < self._READY_MAX:
+                        break
+                time.sleep(0.1)
+            else:
+                logging.warning(f"TTS synth: ready buffer full for 120s — dropping '{item.text[:40]}...'")
+                continue
+
+            logging.debug(f"TTS synth: start ({len(item.text)} chars)")
+            synth_start = time.time()
+            try:
+                path = self._synthesize(item.text)
+                if path:
+                    with self._ready_lock:
+                        self._ready.append(_ReadyTts(tag=item.tag, file_path=path, first_message=item.first_message))
+                    logging.debug(f"TTS synth: done (+{time.time() - synth_start:.1f}s)")
+                else:
+                    logging.debug(f"TTS synth: skipped/failed (+{time.time() - synth_start:.1f}s)")
+            except Exception as e:
+                # T2: a bad item must not kill the producer — log and keep going.
+                logging.warning(f"TTS synth: item failed (+{time.time() - synth_start:.1f}s, {e})")
+
+    def _synthesize(self, text: str) -> str | None:
+        """Synthesize text with the selected TTS engine and return the audio file path.
+
+        Stage 1: the synth half of the old _speak_tts_sync — no playback here.
+        The returned file is owned by the player, which unlinks it after
+        playback. Returns None if no engine is enabled or synthesis fails.
+        """
         import tempfile
 
         fd, tmp_path = tempfile.mkstemp(suffix=".mp3")
@@ -1585,7 +1699,11 @@ class AIController:
 
         # If neither is explicitly enabled, skip TTS silently
         if not use_pocket and not use_audiocpp and not use_edge:
-            return
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            return None
 
         start = time.time()
 
@@ -1608,19 +1726,17 @@ class AIController:
                 if done and syn:
                     elapsed = time.time() - start
                     logging.info(f"TTS [pocket-tts]: synthesized in {elapsed:.2f}s")
-
-                    self._play_tts_file(tmp_path)
-                    try:
-                        os.unlink(tmp_path)
-                    except OSError:
-                        pass
-                    return
+                    return tmp_path
                 else:
                     elapsed = time.time() - start
                     logging.warning(f"TTS [pocket-tts]: synthesis failed in {elapsed:.2f}s")
             except Exception as e:
                 elapsed = time.time() - start
                 logging.warning(f"TTS [pocket-tts]: error after {elapsed:.2f}s — {e}")
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
 
         # audio.cpp path — remote audiocpp_server (user-hosted)
         if use_audiocpp:
@@ -1650,13 +1766,8 @@ class AIController:
                     raise ac
                 if done and ac:
                     elapsed = time.time() - start
-                    logging.info(f"TTS [audiocpp]: played after {elapsed:.2f}s")
-                    self._play_tts_file(wav_path)
-                    try:
-                        os.unlink(wav_path)
-                    except OSError:
-                        pass
-                    return
+                    logging.info(f"TTS [audiocpp]: synthesized in {elapsed:.2f}s")
+                    return wav_path
                 else:
                     elapsed = time.time() - start
                     logging.warning(f"TTS [audiocpp]: synthesis failed in {elapsed:.2f}s")
@@ -1683,18 +1794,18 @@ class AIController:
                 finally:
                     loop.close()
 
-                self._play_tts_file(tmp_path)
-
                 elapsed = time.time() - start
                 logging.info(f"TTS [edge-tts]: synthesized in {elapsed:.2f}s")
-
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
+                return tmp_path
             except Exception as e:
                 elapsed = time.time() - start
                 logging.warning(f"TTS [edge-tts]: error after {elapsed:.2f}s — {e}")
+
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        return None
 
     # ---- Forced TTS ----
 
@@ -2582,16 +2693,17 @@ class AIController:
 
     def _run_forced_view(self, root: Any) -> None:
         """Pick a random image, analyze it, spawn an oversized popup, and speak about it."""
-        # Wait for currently playing audio to finish before flushing
+        # Stage 1: pending TTS lines are NO LONGER dropped here. The old
+        # _tts_queue.clear() wiped any line the producer hadn't finished yet,
+        # which is why forced-TTS / level-up lines vanished before forced views.
+        # Instead, later (before playing) we _wait_tts_drained() so those lines
+        # land first and the forced view plays in sync with its own popup.
+
+        # Wait for any in-flight synthesis/playback to finish before we commit
         for _ in range(50):  # max ~5s wait
-            if not self._tts_playing:
+            if not self._tts_inflight:
                 break
             time.sleep(0.1)
-
-        # Flush TTS queue so forced view speech is perfectly synced with popup
-        with self._tts_lock:
-            self._tts_queue.clear()
-            self._spoken_lines.clear()
 
         if not self.settings.ai_forced_view_enabled:
             return
@@ -2736,12 +2848,13 @@ class AIController:
         # when the voice starts, not when we got around to building the window.
         if self.settings.ai_tts_enabled and tmp_path:
             import os
-            # Wait for any in-flight TTS (a queued worker line) to finish so forced
-            # view never overlaps the queue. The worker waits for us in return via
+            # Stage 1: wait for the WHOLE pipeline to catch up (synth producer
+            # done AND player done) so pending queue lines land first, then
+            # play the forced view. The player waits for us in return via
             # _forced_view_playing, so exactly one audio source plays at a time.
-            self._turn_step("fv wait_tts_idle start")
-            self._wait_tts_idle()
-            self._turn_step("fv wait_tts_idle done")
+            self._turn_step("fv wait_tts_drained start")
+            self._wait_tts_drained()
+            self._turn_step("fv wait_tts_drained done")
             self._forced_view_playing = True
             try:
                 root.after(0, _spawn_popup)
