@@ -66,6 +66,14 @@ class Popup(Toplevel):
         self.opacity = self.settings.opacity
         self.attributes("-alpha", self.opacity)
 
+    @property
+    def font_tuple(self) -> tuple:
+        # Per-monitor scaled caption font: 4K screens get bigger text natively
+        # (DPI-aware rendering removed the old 1.5x bitmap stretch), 1080p stays
+        # at the base size. self.monitor is set in compute_geometry(), which runs
+        # before init_finish() builds any label.
+        return (self.theme.font, utils.popup_font_size(self.monitor, self.theme.font_size))
+
     def init_finish(self) -> None:
         self.try_denial_text()
         self.try_caption()
@@ -168,14 +176,14 @@ class Popup(Toplevel):
     def try_denial_text(self) -> None:
         if self.denial:
             label = Label(
-                self, text=self.pack.random_denial(), wraplength=self.width, fg=self.theme.fg, bg=self.theme.bg, font=(self.theme.font, self.theme.font_size)
+                self, text=self.pack.random_denial(), wraplength=self.width, fg=self.theme.fg, bg=self.theme.bg, font=self.font_tuple
             )
             label.place(relx=0.5, rely=0.5, anchor="c")
 
     def try_caption(self) -> None:
         caption = self.pack.random_caption(self.media)
         if self.settings.captions_in_popups and caption:
-            label = Label(self, text=caption, wraplength=self.width, fg=self.theme.fg, bg=self.theme.bg, font=(self.theme.font, self.theme.font_size))
+            label = Label(self, text=caption, wraplength=self.width, fg=self.theme.fg, bg=self.theme.bg, font=self.font_tuple)
             label.place(x=5, y=5)
 
     def try_corruption_dev(self) -> None:
@@ -193,10 +201,10 @@ class Popup(Toplevel):
                 if is_mood_on:
                     valid_levels.append(self.pack.corruption_levels.index(level) + 1)
 
-            label_mood = Label(self, text=f"Popup mood: {mood}", fg=self.theme.fg, bg=self.theme.bg, font=(self.theme.font, self.theme.font_size))
-            label_level = Label(self, text=f"Valid Levels: {valid_levels}", fg=self.theme.fg, bg=self.theme.bg, font=(self.theme.font, self.theme.font_size))
+            label_mood = Label(self, text=f"Popup mood: {mood}", fg=self.theme.fg, bg=self.theme.bg, font=self.font_tuple)
+            label_level = Label(self, text=f"Valid Levels: {valid_levels}", fg=self.theme.fg, bg=self.theme.bg, font=self.font_tuple)
             label_current_level = Label(
-                self, text=f"Current Level: {self.state.corruption_level}", fg=self.theme.fg, bg=self.theme.bg, font=(self.theme.font, self.theme.font_size)
+                self, text=f"Current Level: {self.state.corruption_level}", fg=self.theme.fg, bg=self.theme.bg, font=self.font_tuple
             )
 
             label_mood.place(x=5, y=(self.height // 2))
@@ -215,7 +223,7 @@ class Popup(Toplevel):
                 bg=self.theme.bg,
                 activeforeground=self.theme.fg,
                 activebackground=self.theme.bg,
-                font=(self.theme.font, self.theme.font_size),
+                font=self.font_tuple,
             )
             button.place(x=-10, y=-10, relx=1, rely=1, anchor="se")
 

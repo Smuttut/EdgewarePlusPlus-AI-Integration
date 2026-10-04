@@ -85,6 +85,21 @@ def primary_monitor() -> Monitor | None:
     return next((m for m in monitors if m.is_primary), monitors[0] if monitors else None)
 
 
+POPUP_FONT_BASELINE = 1440  # min-dim at which base font size applies; bigger screens scale up
+
+
+def popup_font_size(monitor: Monitor, base_size: int) -> int:
+    """Per-monitor caption/close-button font size.
+
+    High-resolution monitors (4K) render popups natively (per-monitor DPI aware),
+    so a fixed pt size looks smaller there than on a 1080p screen. Scale with the
+    monitor's minimum dimension: <= baseline keeps the base size, above it grows
+    proportionally (2160p -> 1.5x). See subliminal_popup for the earlier precedent.
+    """
+    scale = max(1.0, min(monitor.width, monitor.height) / POPUP_FONT_BASELINE)
+    return max(base_size, int(round(base_size * scale)))
+
+
 def random_monitor(settings: Settings) -> Monitor:
     enabled_monitors = [m for m in get_monitors() if m.name not in settings.disabled_monitors]
     return random.choice(enabled_monitors or primary_monitor())
