@@ -1822,6 +1822,10 @@ class AIController:
                 src = getattr(self.settings, "ai_audiocpp_voice_source", "") or "builtin"
                 clone = getattr(self.settings, "ai_audiocpp_clone_voice", "") or ""
                 transcript = getattr(self.settings, "ai_audiocpp_clone_transcript", "") or ""
+                # Style controls — each gated by its own enable flag; off = field never sent
+                speed = float(getattr(self.settings, "ai_audiocpp_speed", 1.0) or 1.0) if getattr(self.settings, "ai_audiocpp_speed_enabled", 0) else None
+                temp = float(getattr(self.settings, "ai_audiocpp_temperature", 1.0) or 1.0) if getattr(self.settings, "ai_audiocpp_temperature_enabled", 0) else None
+                instr = (getattr(self.settings, "ai_audiocpp_instruction", "") or "").strip() if getattr(self.settings, "ai_audiocpp_instruction_enabled", 0) else ""
                 clone_ref = str(Data.CLONES_DIR / clone) if (src == "clone" and clone) else None
                 if clone_ref and not os.path.isfile(clone_ref):
                     logging.warning(f"TTS [audiocpp]: clone sample not found: {clone_ref}")
@@ -1832,7 +1836,8 @@ class AIController:
                 os.close(fd2)
                 done, ac = self._run_bounded(
                     lambda: synthesize(url, model, voice, text, wav_path,
-                                       clone_ref_path=clone_ref, reference_text=transcript),
+                                       clone_ref_path=clone_ref, reference_text=transcript,
+                                       speed=speed, temperature=temp, instruction=instr),
                     timeout=90, what="TTS [audiocpp] synth")
                 if isinstance(ac, Exception):
                     raise ac

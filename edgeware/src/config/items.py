@@ -293,6 +293,13 @@ CONFIG_ITEMS = {
     "ai_audiocpp_voice_source": Item("aiAudiocppVoiceSource", STRING, StringVar, str),
     "ai_audiocpp_clone_voice": Item("aiAudiocppCloneVoice", STRING, StringVar, str),
     "ai_audiocpp_clone_transcript": Item("aiAudiocppCloneTranscript", STRING, StringVar, str),
+    # audio.cpp style controls — each gated by its own enable flag (off = field never sent to the server)
+    "ai_audiocpp_speed_enabled": Item("aiAudiocppSpeedEnabled", BOOLEAN, BooleanVar, bool),
+    "ai_audiocpp_speed": Item("aiAudiocppSpeed", Schema(All(Union(int, float), Range(min=0.1, max=4.0))), DoubleVar, float),
+    "ai_audiocpp_temperature_enabled": Item("aiAudiocppTemperatureEnabled", BOOLEAN, BooleanVar, bool),
+    "ai_audiocpp_temperature": Item("aiAudiocppTemperature", Schema(All(Union(int, float), Range(min=0, max=2.0))), DoubleVar, float),
+    "ai_audiocpp_instruction_enabled": Item("aiAudiocppInstructionEnabled", BOOLEAN, BooleanVar, bool),
+    "ai_audiocpp_instruction": Item("aiAudiocppInstruction", STRING, StringVar, str),
     "ai_cum_override_enabled": Item("aiCumOverrideEnabled", BOOLEAN, BooleanVar, bool),
     "ai_captions_enabled": Item("aiCaptionsEnabled", BOOLEAN, BooleanVar, bool),
     "ai_corruption_bar": Item("aiCorruptionBar", BOOLEAN, BooleanVar, bool),

@@ -885,6 +885,71 @@ class AIControllerTab(ScrollFrame):
         set_enabled_when(ac_transcript_entry, enabled=[(vars.ai_tts_enabled, True), (vars.ai_audiocpp_enabled, True)])
         ConfigMessage(ac_frame, "(optional: the spoken text of the clone sample — helps cloning fidelity on some models)").pack()
 
+        # ── Synthesis controls: speed / temperature / instruction (each with its own enable checkbox) ──
+        # Separate import line — the L39z pin checks the original import line verbatim.
+        from audiocpp_client import model_params, param_default
+
+        ac_controls_frame = Frame(ac_frame)
+        ac_controls_frame.pack(fill="x", pady=2)
+        Label(ac_controls_frame, text="Synthesis controls:").pack(anchor="w")
+        ac_status = Label(ac_frame, text="")
+        ac_status.pack(fill="x", pady=0)
+
+        def ac_control_row(frame, enabled_var, value_var, width, label) -> Entry:
+            row = Frame(frame)
+            row.pack(fill="x", pady=1)
+            Label(row, text=label).pack(side="left", padx=2)
+            tk.Checkbutton(row, text="On", variable=enabled_var).pack(side="left", padx=2)
+            entry = Entry(row, textvariable=value_var, width=width)
+            entry.pack(side="left", padx=2)
+            set_enabled_when(row, enabled=[(vars.ai_tts_enabled, True), (vars.ai_audiocpp_enabled, True)])
+            set_enabled_when(entry, enabled=[(vars.ai_tts_enabled, True), (vars.ai_audiocpp_enabled, True), (enabled_var, True)])
+            return entry
+
+        ac_control_row(ac_controls_frame, vars.ai_audiocpp_speed_enabled, vars.ai_audiocpp_speed, 8, "Speed ×")
+        ac_control_row(ac_controls_frame, vars.ai_audiocpp_temperature_enabled, vars.ai_audiocpp_temperature, 8, "Temp")
+        ac_control_row(ac_controls_frame, vars.ai_audiocpp_instruction_enabled, vars.ai_audiocpp_instruction, 34, "Instruction")
+        ConfigMessage(ac_frame, "Speed: 1.0 = natural rate, below 1.0 slower, 2.0 double. Temp: lower = steadier, higher = weirder (BreezeTTS ships 0.9). Instruction: steers tone & pacing, e.g. 'natural conversational tone, steady pace, do not sing'. 'Load model defaults' fills these from the live server and auto-disables any the model doesn't support. Unchecked = never sent to the server.").pack()
+
+        def ac_load_model_defaults() -> None:
+            base = ac_acquired_base()
+            model_id = ac_model_var.get() or ""
+            params = model_params(base, model_id)
+            if not params:
+                ac_status.configure(text=f"No params info from the server for {model_id!r} — set manually (older server?)")
+                return
+            loaded = []
+            spd = param_default(params, "speed", "speaking_rate")
+            if spd is None:
+                vars.ai_audiocpp_speed_enabled.set(False)
+                loaded.append("speed: unsupported (off)")
+            else:
+                vars.ai_audiocpp_speed_enabled.set(True)
+                vars.ai_audiocpp_speed.set(spd)
+                loaded.append(f"speed={spd:g}")
+            tmp = param_default(params, "temperature")
+            if tmp is None:
+                vars.ai_audiocpp_temperature_enabled.set(False)
+                loaded.append("temperature: unsupported (off)")
+            else:
+                vars.ai_audiocpp_temperature_enabled.set(True)
+                vars.ai_audiocpp_temperature.set(tmp)
+                loaded.append(f"temperature={tmp:g}")
+            ins = param_default(params, "instruction")
+            if ins is None:
+                vars.ai_audiocpp_instruction_enabled.set(False)
+                loaded.append("instruction: unsupported (off)")
+            else:
+                vars.ai_audiocpp_instruction_enabled.set(True)
+                vars.ai_audiocpp_instruction.set(ins)
+                loaded.append("instruction: loaded")
+            ac_status.configure(text=f"Defaults for {model_id}: " + ", ".join(loaded))
+
+        ac_load_btn = tk.Button(ac_controls_frame, text="Load model defaults", command=ac_load_model_defaults)
+        ac_load_btn.pack(side="left", padx=2)
+        set_enabled_when(ac_load_btn, enabled=[(vars.ai_tts_enabled, True), (vars.ai_audiocpp_enabled, True)])
+        set_enabled_when(ac_status, enabled=[(vars.ai_tts_enabled, True), (vars.ai_audiocpp_enabled, True)])
+
         # Grey out the voice rows based on the selected source
         def ac_apply_source_state(*_: object) -> None:
             if not (vars.ai_tts_enabled.get() and vars.ai_audiocpp_enabled.get()):

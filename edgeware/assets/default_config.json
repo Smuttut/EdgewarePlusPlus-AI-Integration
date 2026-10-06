@@ -186,5 +186,11 @@
   "aiAudiocppVoice": "alba",
   "aiAudiocppVoiceSource": "builtin",
   "aiAudiocppCloneVoice": "",
-  "aiAudiocppCloneTranscript": ""
+  "aiAudiocppCloneTranscript": "",
+  "aiAudiocppSpeedEnabled": 0,
+  "aiAudiocppSpeed": 1.0,
+  "aiAudiocppTemperatureEnabled": 0,
+  "aiAudiocppTemperature": 1.0,
+  "aiAudiocppInstructionEnabled": 0,
+  "aiAudiocppInstruction": ""
 }

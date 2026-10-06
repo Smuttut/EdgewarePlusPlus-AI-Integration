@@ -104,8 +104,50 @@ def list_voices(base_url: str, model: str, timeout: float = 3) -> list[str]:
         )
         return [str(v) for v in data.get("voices", []) if str(v).strip()]
     except Exception as e:
-        logging.warning(f"TTS [audiocpp]: voice list failed for model {model!r} — {e}")
+        logging.warning(f"TTS [audiocpp]: voice list failed for model {model!r} at {base_url} — {e}")
         return []
+
+
+def model_params(base_url: str, model: str, timeout: float = 3) -> list[dict]:
+    """GET /v1/models?include_params=true → the selected model's declared request-option rows.
+
+    Rows are "as the spec writes them": name/type/required/description and
+    default/min/max where given. [] on any error, when the model id is unknown
+    (older server builds without include_params), or when the model declares no
+    request options (e.g. pocket_tts).
+    """
+    try:
+        data = _get(f"{normalize_base_url(base_url)}/v1/models?include_params=true", timeout)
+        for m in data.get("data", []):
+            if isinstance(m, dict) and str(m.get("id", "")) == (model or ""):
+                params = m.get("params")
+                return [p for p in params if isinstance(p, dict)] if isinstance(params, list) else []
+        return []
+    except Exception as e:
+        logging.warning(f"TTS [audiocpp]: model params failed for {model!r} at {base_url} — {e}")
+        return []
+
+
+def param_default(params: list[dict], *names: str):
+    """First declared `default` value among params whose name is in names.
+
+    None when no listed param declares a default (or params is empty). Numeric
+    types (or already-numeric values) come back as float; everything else as str
+    — spec defaults may be strings like "0.9" depending on the model spec format.
+    """
+    for p in params or []:
+        if str(p.get("name", "")) in names:
+            val = p.get("default")
+            if val is None:
+                return None
+            ptype = str(p.get("type", "")).lower()
+            if ptype in ("float", "double", "number", "int", "integer") or isinstance(val, (int, float)):
+                try:
+                    return float(val)
+                except (TypeError, ValueError):
+                    return None
+            return str(val)
+    return None
 
 
 def _downmix_clone_reference(raw: bytes) -> bytes | None:
@@ -197,11 +239,18 @@ def synthesize(
     timeout: float = 120,
     clone_ref_path: str | None = None,
     reference_text: str = "",
+    speed: float | None = None,
+    temperature: float | None = None,
+    instruction: str = "",
 ) -> bool:
     """POST /v1/audio/speech and write the WAV to out_path.
 
     Voice resolution (server-side precedence): clone_ref_path wins over voice;
     voice "" omits the field and the server applies its own default preset.
+    speed/temperature/instruction are model-specific and off by default (None/""):
+    when unset the fields are absent from the JSON, so models without the option
+    can't reject the request. speed rides top-level (OpenAI shape); temperature and
+    instruction ride in the per-model "options" object.
     Returns True on a non-empty WAV, False on any failure (logged, never raised).
     """
     base = normalize_base_url(base_url)
@@ -224,6 +273,15 @@ def synthesize(
             payload["reference_text"] = reference_text
     elif voice:
         payload["voice"] = voice
+    if speed is not None and speed > 0:
+        payload["speed"] = speed
+    options: dict = {}
+    if temperature is not None and temperature > 0:
+        options["temperature"] = temperature
+    if instruction:
+        options["instruction"] = instruction
+    if options:
+        payload["options"] = options
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         f"{base}/v1/audio/speech",
