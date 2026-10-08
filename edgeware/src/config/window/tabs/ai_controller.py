@@ -802,11 +802,26 @@ class AIControllerTab(ScrollFrame):
             saved = vars.ai_audiocpp_voice.get()
             return [saved] if saved else []
 
+        def ac_voice_options(voices: list) -> list:
+            # "(none)" = no reference voice: the "voice" field is omitted from the
+            # request so the server uses the model default.  Needed for
+            # instruction-driven models (BreezeTTS 2) where a forced reference
+            # sample would fight the style text; harmless for clone-only models.
+            return ["(none)"] + list(voices)
+
         ac_voice_list = ac_refresh_voices()
-        ac_voice_var = StringVar(value=vars.ai_audiocpp_voice.get() if vars.ai_audiocpp_voice.get() in ac_voice_list else (ac_voice_list[0] if ac_voice_list else ""))
+        # No forced default: an empty saved voice shows "(none)" (model default),
+        # a valid saved voice selects itself, and a stale id is left selectable
+        # for the user to re-pick — never silently re-forced to a demo sample.
+        # (The trace isn't attached yet, so this set can't touch the config.)
+        _init_voice = vars.ai_audiocpp_voice.get()
+        ac_voice_var = StringVar(value="(none)" if not _init_voice else _init_voice)
 
         def ac_sync_voice(*_: object) -> None:
-            vars.ai_audiocpp_voice.set(ac_voice_var.get())
+            _val = ac_voice_var.get()
+            if _val.startswith("(none)"):
+                _val = ""
+            vars.ai_audiocpp_voice.set(_val)
 
         ac_voice_var.trace_add("write", ac_sync_voice)
 
@@ -819,9 +834,12 @@ class AIControllerTab(ScrollFrame):
             # no preset voices) — show it honestly and clear the selection
             # (synthesize() then omits the voice field and the server applies
             # its own default preset).
-            ac_voice_combo.configure(values=voices if voices else ["(none listed)"])
-            if ac_voice_var.get() not in voices:
-                ac_voice_var.set(voices[0] if voices else "")
+            ac_voice_combo.configure(values=ac_voice_options(voices))
+            cur = ac_voice_var.get()
+            # Keep "(none)" (model default) and valid saved voices; reset only
+            # genuinely stale ids — never silently re-forced to a demo sample.
+            if cur != "(none)" and cur not in voices:
+                ac_voice_var.set("")
 
         ac_model_var.trace_add("write", ac_on_model_changed)
 
@@ -844,7 +862,7 @@ class AIControllerTab(ScrollFrame):
         ac_voice_frame = Frame(ac_frame)
         ac_voice_frame.pack(fill="x", pady=2)
         Label(ac_voice_frame, text="Builtin voice:").pack(side="left", padx=2)
-        ac_voice_combo = ttk.Combobox(ac_voice_frame, values=ac_voice_list if ac_voice_list else ["(none listed)"], textvariable=ac_voice_var, width=28, state="readonly")
+        ac_voice_combo = ttk.Combobox(ac_voice_frame, values=ac_voice_options(ac_voice_list), textvariable=ac_voice_var, width=28, state="readonly")
         ac_voice_combo.pack(side="left", padx=2)
 
         # Clone voice dropdown — same shared folder as Pocket-TTS
@@ -997,6 +1015,7 @@ class AIControllerTab(ScrollFrame):
                 chosen_clone = ""
             model_id = ac_model_var.get()
             voice_id = ac_voice_var.get()
+            voice_id = "" if voice_id.startswith("(none)") else voice_id
             transcript = vars.ai_audiocpp_clone_transcript.get() or ""
             volume = vars.ai_tts_volume.get()
             base = ac_acquired_base()
