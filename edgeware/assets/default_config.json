@@ -168,6 +168,7 @@
   "aiCharacterCard": "default",
   "aiExperienceCard": "default",
   "aiUserDescription": "",
+  "aiPromptInjections": "",
   "userSex": "not_set",
   "userCockSize": "not_set",
   "userTesticleSize": "not_set",

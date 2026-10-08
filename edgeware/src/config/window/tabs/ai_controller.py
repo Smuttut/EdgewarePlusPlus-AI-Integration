@@ -17,6 +17,7 @@
 
 
 import asyncio
+import json
 import os
 import tkinter as tk
 
@@ -1282,6 +1283,109 @@ class AIControllerTab(ScrollFrame):
         def sync_user_desc() -> None:
             vars.ai_user_description.set(user_desc_text.get("1.0", "end-1c").strip())
         user_desc_text.bind("<KeyRelease>", lambda _: sync_user_desc())
+
+        # ---- Targeted Prompt Injections: one tab per note + where each note is sent ----
+        # Stored in aiPromptInjections as JSON: [{"text": ..., "dests": [...]}, ...]
+        # Each note is injected under '## User Note' only for the triggers listed in
+        # its dests. The box above stays global (sent to every trigger).
+        INJ_DESTS = [
+            ("level caption", "caption"),
+            ("level up (voice)", "level_up"),
+            ("forced view", "forced_view"),
+            ("forced TTS", "forced_tts"),
+            ("burst", "burst"),
+            ("spam close", "spam_close"),
+        ]
+
+        def inj_load() -> list:
+            raw = (vars.ai_prompt_injections.get() or "").strip()
+            if not raw:
+                return []
+            try:
+                data = json.loads(raw)
+            except (ValueError, TypeError):
+                return []
+            if not isinstance(data, list):
+                return []
+            known = {key for _, key in INJ_DESTS}
+            out: list = []
+            for e in data:
+                if not isinstance(e, dict):
+                    continue
+                text = e.get("text")
+                dests = e.get("dests")
+                if not isinstance(text, str) or not isinstance(dests, list):
+                    continue
+                out.append({"text": text, "dests": [d for d in dests if d in known]})
+            return out
+
+        def inj_save(data: list) -> None:
+            vars.ai_prompt_injections.set(json.dumps(data))
+
+        def _gate_inj(widget) -> None:
+            set_enabled_when(widget, (vars.ai_enabled, True))
+
+        inj_notebook = ttk.Notebook(inject_section)
+        inj_notebook.pack(fill="x", pady=2)
+        _gate_inj(inj_notebook)
+
+        inj_tab_refs: list = []
+
+        def refresh_inj_tabs() -> None:
+            data = inj_load()
+            for w in inj_tab_refs:
+                for child in list(w.winfo_children()):
+                    child.destroy()
+            inj_tab_refs.clear()
+            for i, entry in enumerate(data):
+                tabf = Frame(inj_notebook)
+                inj_notebook.add(tabf, text=f"Injection {i + 1}")
+                inj_tab_refs.append(tabf)
+                text_widget = Text(tabf, height=3, width=40)
+                text_widget.pack(fill="x", padx=4, pady=2)
+                text_widget.insert("1.0", entry["text"])
+                _gate_inj(text_widget)
+                dest_frame = Frame(tabf)
+                dest_frame.pack(fill="x", padx=4)
+                checkvars = []
+                for label, key in INJ_DESTS:
+                    cv = BooleanVar(value=key in entry["dests"])
+                    tk.Checkbutton(dest_frame, text=label, variable=cv).pack(side="left", padx=4)
+                    checkvars.append((key, cv))
+
+                def sync_inj(*_):
+                    entry["text"] = text_widget.get("1.0", "end-1c").strip()
+                    entry["dests"] = [k for k, cv in checkvars if cv.get()]
+                    inj_save(data)
+
+                text_widget.bind("<KeyRelease>", lambda _: sync_inj())
+                for _, cv in checkvars:
+                    cv.trace_add("write", lambda *_: sync_inj())
+
+                def remove_tab(idx=i):
+                    del data[idx]
+                    inj_save(data)
+                    refresh_inj_tabs()
+
+                del_btn = tk.Button(tabf, text="Remove this injection", command=remove_tab)
+                del_btn.pack(anchor="e", padx=4, pady=2)
+                _gate_inj(del_btn)
+            inj_save(data)
+
+        inj_add_row = Frame(inject_section)
+        inj_add_row.pack(fill="x", pady=2)
+
+        def add_inj_tab() -> None:
+            data = inj_load()
+            data.append({"text": "", "dests": []})
+            inj_save(data)
+            refresh_inj_tabs()
+
+        inj_add_btn = tk.Button(inj_add_row, text="Add injection tab", command=add_inj_tab)
+        inj_add_btn.pack(side="left", padx=2)
+        _gate_inj(inj_add_btn)
+
+        refresh_inj_tabs()
 
         # User Descriptors section (for TTS personalization)
         desc_section = ConfigSection(self.viewPort, "TTS Personalization", "Physical descriptors and nicknames. Pick a value for each part — 'none' if you don't have one. The AI is told exactly what the user has, so it always uses the right body parts.")

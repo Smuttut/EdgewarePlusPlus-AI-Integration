@@ -699,7 +699,7 @@ class AIController:
         )
         # level is explicit: this runs on the level thread before the state
         # level is the source of truth for this call, so pin it for Session State.
-        prompt = self.build_session_prompt(task_text, level=level)
+        prompt = self.build_session_prompt(task_text, level=level, dest="level_up")
 
         messages = [
             {"role": "system", "content": prompt},
@@ -820,7 +820,7 @@ class AIController:
         task_text = self.experience_card.task(
             "caption", level=level, max_level=self.max_corruption_level
         )
-        prompt = self.build_session_prompt(task_text, level=level)
+        prompt = self.build_session_prompt(task_text, level=level, dest="caption")
 
         messages = [
             {"role": "system", "content": prompt},
@@ -2031,7 +2031,38 @@ class AIController:
             return ""
         return "## How you speak (examples)\n" + "\n".join(lines)
 
-    def build_session_prompt(self, task_text: str, popup_count: int | None = None, level: int | None = None) -> str:
+    def _user_note_block(self, dest: str = "") -> str:
+        """Render the '## User Note' section: the global note (aiUserDescription,
+        injected everywhere) plus every targeted injection (aiPromptInjections
+        JSON list of {"text", "dests"}) whose dests include the current trigger.
+        `dest` identifies the calling trigger ("caption", "level_up",
+        "forced_view", "forced_tts", "burst", "spam_close"); "" (no routing info)
+        matches nothing, so only the global note renders. Unparseable JSON or
+        malformed entries are skipped silently (config-tolerant). Empty string
+        when nothing applies — the section is then never appended."""
+        parts: list[str] = []
+        injection = (self.settings.ai_user_description or "").strip()
+        if injection:
+            parts.append(injection)
+        raw = (self.settings.ai_prompt_injections or "").strip()
+        if raw:
+            try:
+                entries = json.loads(raw)
+            except (ValueError, TypeError):
+                entries = []
+            if isinstance(entries, list):
+                for e in entries:
+                    if not isinstance(e, dict):
+                        continue
+                    text = (e.get("text") or "").strip()
+                    dests = e.get("dests") or []
+                    if text and isinstance(dests, list) and dest in dests:
+                        parts.append(text)
+        if not parts:
+            return ""
+        return "## User Note\n" + "\n\n".join(parts)
+
+    def build_session_prompt(self, task_text: str, popup_count: int | None = None, level: int | None = None, dest: str = "") -> str:
         """Assemble the full centralized system prompt for one AI/TTS trigger.
 
         Every section is computed fresh and appended ONLY when it has content,
@@ -2074,10 +2105,12 @@ class AIController:
             user_section += "\n" + nickname
         sections.append(user_section)
 
-        # User Note — the user's own custom prompt injection (aiUserDescription).
-        injection = (self.settings.ai_user_description or "").strip()
-        if injection:
-            sections.append("## User Note\n" + injection)
+        # User Note — the user's own custom prompt injection (aiUserDescription,
+        # global) plus any targeted injections (aiPromptInjections) that include
+        # this trigger in their dests. Rendered by _user_note_block(dest).
+        user_note_block = self._user_note_block(dest)
+        if user_note_block:
+            sections.append(user_note_block)
 
         # Session State — level, intensity tier, escalation directive,
         # Close!/Cumming! override, DENIAL/HYPNO level context.
@@ -2195,7 +2228,7 @@ class AIController:
         # current corruption_level. (The level parameter stays for the tier
         # escalation context the old builder derived from it; the assembler
         # now owns the tier from live state.)
-        return self.build_session_prompt(task_text)
+        return self.build_session_prompt(task_text, dest="forced_view")
 
     def _build_burst_tts_prompt(self, phase: str) -> str:
         """Build a focused prompt for buttonless burst TTS line generation.
@@ -2218,7 +2251,7 @@ class AIController:
         task_text = self.experience_card.task(
             "burst", phase_instruction=phase_instruction
         )
-        return self.build_session_prompt(task_text)
+        return self.build_session_prompt(task_text, dest="burst")
     
     def _generate_burst_tts(self, phase: str, fallback_line: str, on_queued=None, on_play: Any = None) -> None:
         """Make a lightweight text-only API call to generate a burst TTS line.
@@ -2288,7 +2321,7 @@ class AIController:
         model = self.settings.ai_model
 
         task_text = self.experience_card.task("spam_close")
-        prompt = self.build_session_prompt(task_text)
+        prompt = self.build_session_prompt(task_text, dest="spam_close")
 
         messages = [
             {"role": "system", "content": prompt},
@@ -2338,7 +2371,7 @@ class AIController:
         the trigger framing (a periodic forced voice line while the user is
         going) and the JSON contract. Routes with level=None (live state)."""
         task_text = self.experience_card.task("forced_tts")
-        return self.build_session_prompt(task_text)
+        return self.build_session_prompt(task_text, dest="forced_tts")
 
     def _parse_json_content(self, content: str, text_key: str = "text") -> dict:
         """Parse a model JSON payload leniently (always returns a dict).
@@ -2455,7 +2488,7 @@ class AIController:
         task_text = self.experience_card.task(
             "level_up", level=level, max_level=max_level
         )
-        prompt = self.build_session_prompt(task_text)
+        prompt = self.build_session_prompt(task_text, dest="level_up")
 
         messages = [
             {"role": "system", "content": prompt},
