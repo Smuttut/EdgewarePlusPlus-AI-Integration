@@ -1000,6 +1000,11 @@ class AIControllerTab(ScrollFrame):
             transcript = vars.ai_audiocpp_clone_transcript.get() or ""
             volume = vars.ai_tts_volume.get()
             base = ac_acquired_base()
+            # Style controls — same gating as the real-run path (ai_controller._synthesize):
+            # enabled flag off → None/"" → synthesize() omits the field from the request.
+            speed = float(vars.ai_audiocpp_speed.get() or 1.0) if vars.ai_audiocpp_speed_enabled.get() else None
+            temp = float(vars.ai_audiocpp_temperature.get() or 1.0) if vars.ai_audiocpp_temperature_enabled.get() else None
+            instr = (vars.ai_audiocpp_instruction.get() or "").strip() if vars.ai_audiocpp_instruction_enabled.get() else ""
 
             if src == "clone":
                 if not chosen_clone:
@@ -1030,7 +1035,8 @@ class AIControllerTab(ScrollFrame):
                     sample_text = "Hello gooner. Ready to get corrupted?"
                     if synthesize(base, model_id, voice_id, sample_text, ac_tmp,
                                   clone_ref_path=clone_ref,
-                                  reference_text=transcript):
+                                  reference_text=transcript,
+                                  speed=speed, temperature=temp, instruction=instr):
                         if play_audio_file(ac_tmp, volume=volume):
                             ac_result["ok"] = True
                         else:
