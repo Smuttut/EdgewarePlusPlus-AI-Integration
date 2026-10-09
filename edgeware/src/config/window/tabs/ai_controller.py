@@ -1334,6 +1334,7 @@ class AIControllerTab(ScrollFrame):
         def refresh_inj_tabs() -> None:
             data = inj_load()
             for w in inj_tab_refs:
+                inj_notebook.forget(w)
                 for child in list(w.winfo_children()):
                     child.destroy()
             inj_tab_refs.clear()
