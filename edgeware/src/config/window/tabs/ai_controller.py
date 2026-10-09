@@ -1330,6 +1330,48 @@ class AIControllerTab(ScrollFrame):
         _gate_inj(inj_notebook)
 
         inj_tab_refs: list = []
+        inj_state_refs: list = []
+
+        def _build_inj_tab(i: int, entry: dict, data: list) -> None:
+            # Factory (instead of a loop body) so each tab's closures capture
+            # their OWN entry/checkvars/text_widget/data locals — no shared
+            # late-binding loop cells. checkvars are also retained in
+            # inj_state_refs so a tab's BooleanVars can never be GC'd while
+            # its Checkbuttons are live (a dead BooleanVar unsets its Tcl
+            # variable, which silently unchecks the boxes on next rebuild).
+            tabf = Frame(inj_notebook)
+            inj_notebook.add(tabf, text=f"Injection {i + 1}")
+            inj_tab_refs.append(tabf)
+            text_widget = Text(tabf, height=3, width=40)
+            text_widget.pack(fill="x", padx=4, pady=2)
+            text_widget.insert("1.0", entry["text"])
+            _gate_inj(text_widget)
+            dest_frame = Frame(tabf)
+            dest_frame.pack(fill="x", padx=4)
+            checkvars: list = []
+            for label, key in INJ_DESTS:
+                cv = BooleanVar(value=key in entry["dests"])
+                tk.Checkbutton(dest_frame, text=label, variable=cv).pack(side="left", padx=4)
+                checkvars.append((key, cv))
+            inj_state_refs.append((checkvars, text_widget))
+
+            def sync_inj(*_):
+                entry["text"] = text_widget.get("1.0", "end-1c").strip()
+                entry["dests"] = [k for k, cv in checkvars if cv.get()]
+                inj_save(data)
+
+            text_widget.bind("<KeyRelease>", lambda _: sync_inj())
+            for _, cv in checkvars:
+                cv.trace_add("write", lambda *_: sync_inj())
+
+            def remove_tab(idx=i):
+                del data[idx]
+                inj_save(data)
+                refresh_inj_tabs()
+
+            del_btn = tk.Button(tabf, text="Remove this injection", command=remove_tab)
+            del_btn.pack(anchor="e", padx=4, pady=2)
+            _gate_inj(del_btn)
 
         def refresh_inj_tabs() -> None:
             data = inj_load()
@@ -1338,39 +1380,9 @@ class AIControllerTab(ScrollFrame):
                 for child in list(w.winfo_children()):
                     child.destroy()
             inj_tab_refs.clear()
+            inj_state_refs.clear()
             for i, entry in enumerate(data):
-                tabf = Frame(inj_notebook)
-                inj_notebook.add(tabf, text=f"Injection {i + 1}")
-                inj_tab_refs.append(tabf)
-                text_widget = Text(tabf, height=3, width=40)
-                text_widget.pack(fill="x", padx=4, pady=2)
-                text_widget.insert("1.0", entry["text"])
-                _gate_inj(text_widget)
-                dest_frame = Frame(tabf)
-                dest_frame.pack(fill="x", padx=4)
-                checkvars = []
-                for label, key in INJ_DESTS:
-                    cv = BooleanVar(value=key in entry["dests"])
-                    tk.Checkbutton(dest_frame, text=label, variable=cv).pack(side="left", padx=4)
-                    checkvars.append((key, cv))
-
-                def sync_inj(*_):
-                    entry["text"] = text_widget.get("1.0", "end-1c").strip()
-                    entry["dests"] = [k for k, cv in checkvars if cv.get()]
-                    inj_save(data)
-
-                text_widget.bind("<KeyRelease>", lambda _: sync_inj())
-                for _, cv in checkvars:
-                    cv.trace_add("write", lambda *_: sync_inj())
-
-                def remove_tab(idx=i):
-                    del data[idx]
-                    inj_save(data)
-                    refresh_inj_tabs()
-
-                del_btn = tk.Button(tabf, text="Remove this injection", command=remove_tab)
-                del_btn.pack(anchor="e", padx=4, pady=2)
-                _gate_inj(del_btn)
+                _build_inj_tab(i, entry, data)
             inj_save(data)
 
         inj_add_row = Frame(inject_section)
