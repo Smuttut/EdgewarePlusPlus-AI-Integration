@@ -131,9 +131,20 @@ def generate_dynamic_corruption_floors(pre_analysis_cache: dict[str, Any], setti
     visual_moods = [name for name in mood_names if name not in audio_only_moods]
     mood_count = len(visual_moods)
 
+    # Mixed-level pools: ever-growing, proportional by type, RANDOM entry order
+    # (must not replay the solo weak->strong escalation). Shuffled once per
+    # generation — fresh each run, stable within a run (like the special-level
+    # re-roll). Prefixes of each list => monotonic growth, nothing ever
+    # dropped, and the final mixed level holds EVERY mood.
+    nonvisual_order = list(audio_only_moods)
+    random.shuffle(nonvisual_order)
+    visual_order = list(visual_moods)
+    random.shuffle(visual_order)
+
     # Total levels: visual_mood_count (single) + extra (mixed) = 2x visual_mood_count
     total_levels = max(min_levels, min(mood_count * 2, max_levels))
     mixed_start = mood_count + 1
+    mixed_count = total_levels - mood_count
 
     # --- Random special level placement (denial + hypno) ---
     # Each has configurable chance to be added. Denial cannot be the last level.
@@ -196,10 +207,17 @@ def generate_dynamic_corruption_floors(pre_analysis_cache: dict[str, Any], setti
             # Single mood level — assign the mood for this level (visual moods only)
             active_moods = [visual_moods[level - 1]]
         else:
-            # Mixed level — add more moods as levels progress (ALL moods including audio-only)
-            total_mood_count = len(mood_names)
-            num_active = min(2 + (level - mixed_start), total_mood_count)
-            active_moods = mood_names[:num_active]
+            # Mixed level — ever-growing pools (proportional by type, random
+            # entry order). Non-visual moods (is_audio_only: no images/videos)
+            # can't carry a level alone, so at least one visual mood is always
+            # present; the pool grows until the final mixed level holds
+            # EVERY mood. Nothing is ever dropped.
+            i = level - mixed_start + 1  # 1-based index into mixed levels
+            k_vis = min(len(visual_order),
+                        (i * len(visual_order) + mixed_count - 1) // mixed_count)
+            k_nv = min(len(nonvisual_order),
+                       (i * len(nonvisual_order) + mixed_count - 1) // mixed_count)
+            active_moods = visual_order[:k_vis] + nonvisual_order[:k_nv]
 
         # --- Theme ---
         theme = "Original"
