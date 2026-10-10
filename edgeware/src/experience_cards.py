@@ -112,11 +112,12 @@ DEFAULT_TIERS: dict[tuple[str, int], str] = {
 # build time.
 DEFAULT_TASKS: dict[str, str] = {
     "caption": """Level just advanced to {level}/{max_level}.
-Write ONE short caption that renders on top of the popups. It is a small teasing line, not a full instruction — the character muttering a pointed comment to the user about what they are about to watch.
+Write a POOL of 10 short captions that render on top of the popups across this whole level. Each is a small teasing line, not a full instruction — the character muttering a pointed comment to the user about what they are about to watch.
 Let the character's own personality shine — this is the character's voice, not a template.
-Include a small teasing line ABOUT THE CURRENT MOOD (from 'The Current Scene'): reference what the popups show — the subject, the style, the fetish — specifically, not generically.
-Vary the shape every time. Pick a fresh form: a command, a question, a short observation, a jab, a petting line, or an all-caps punch — never the same sentence structure twice, and open with different words each time.
-Aim for ~5-9 words, MAX 12. It is a caption, not a paragraph.
+The 10 must be SIGNIFICANTLY different from each other, not variations of one thought: spread them across different angles and sentence shapes — some command, some question, some sharp observation about the mood, some jab, some petting line, some all-caps punch, some about the fact that the level just advanced. If you deleted two of them and nobody would notice, they weren't distinct enough.
+Open each with different words; never reuse a sentence structure more than once across the pool.
+Across the pool, reference what the popups actually show (the subject, the style, the fetish from 'The Current Scene') from multiple specific angles — not the same specific ten times.
+Each caption: aim ~5-9 words, MAX 12. Each is a caption, not a paragraph.
 """,
     "level_up": """Corruption level just advanced to {level}/{max_level}.
 Write ONE lewd teasing line acknowledging the advance and pushing the user harder.
@@ -159,7 +160,7 @@ TASK_KEYS = ("caption", "level_up", "burst", "spam_close", "forced_tts", "forced
 # The engine-owned JSON contract lines, appended verbatim after the
 # card's flavor (never card-supplied — parser lifeline).
 TASK_CONTRACTS: dict[str, str] = {
-    "caption": 'Return ONLY a JSON object: {"caption": "..."}',
+    "caption": 'Return ONLY a JSON object: {"captions": ["...", ...]} — "captions" is a JSON array of caption strings.',
     "level_up": "Return ONLY a JSON object with a 'text' field.",
     "burst": "Return ONLY a JSON object with a 'text' field.",
     "spam_close": "Return ONLY a JSON object with a 'text' field.",

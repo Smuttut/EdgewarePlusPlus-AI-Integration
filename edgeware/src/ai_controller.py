@@ -293,8 +293,10 @@ FORCED_TTS_FREQUENCY = 8
 # Max completion tokens for single-line TTS/caption generation. 100 was the
 # length of the JSON cliff: a long line (especially Goon-style verbose task
 # cards) hit finish_reason="length" mid-JSON and the lenient parser handed
-# the raw fragment to TTS. 300 comfortably closes the {"text": "..."} wrapper.
-TTS_LINE_MAX_TOKENS = 300
+# the raw fragment to TTS. 700 comfortably closes every single-line {"text"}
+# task with margin AND fits the level caption pool: 10 captions x ~12 words +
+# the array wrapper. It is shared across all single-line tasks as a safety net.
+TTS_LINE_MAX_TOKENS = 700
 
 # Popup auto-timeout thresholds
 POPUP_TIMEOUT_THRESHOLD = 20    # Enable timeout when popup count exceeds this
@@ -747,25 +749,32 @@ class AIController:
             if applied is not None:
                 applied.set()
 
-    def _apply_level_caption(self, level: int, caption: str) -> None:
-        """Apply an AI level caption to the active moods.
+    def _apply_level_caption(self, level: int, captions: list[str]) -> None:
+        """Apply the AI level caption POOL to the active moods.
 
-        12-word cap: an overly chatty caption would cover half the popups.
-        Injected into every active mood so it shows in the popups."""
-        caption = " ".join(str(caption).split()[:12])
-        if caption:
-            self._recent_captions.append(caption)  # rolling anti-repetition memory
-        if caption and self.settings.ai_captions_enabled:
-            # Remove previous AI caption from active moods (if any)
-            for mood in self.pack.index.moods:
-                if mood.name in self.pack.active_moods and self.pack._ai_caption and self.pack._ai_caption in mood.captions:
-                    mood.captions.remove(self.pack._ai_caption)
-            # Inject into all active moods
-            self.pack._ai_caption = caption
+        Every caption in the pool is appended to each active mood's captions
+        list, joining the pack's own captions. random_caption() is
+        random.choice over the whole pool, so every popup for the rest of the
+        level draws a random one — a 10-deep pool stays fresh all level.
+        Per caption a 12-word cap is already enforced upstream; each caption
+        also enters the rolling anti-repetition memory.
+        """
+        if self.pack._ai_caption:
+            # Remove the previous AI pool from active moods (list of captions).
             for mood in self.pack.index.moods:
                 if mood.name in self.pack.active_moods:
-                    mood.captions.append(caption)
-            logging.info(f"Level {level} caption: {caption[:50]}")
+                    for cap in self.pack._ai_caption:
+                        if cap in mood.captions:
+                            mood.captions.remove(cap)
+        self.pack._ai_caption = list(captions)
+        for cap in captions:
+            self._recent_captions.append(cap)  # rolling anti-repetition memory
+        if captions and self.settings.ai_captions_enabled:
+            # Inject the full pool into all active moods.
+            for mood in self.pack.index.moods:
+                if mood.name in self.pack.active_moods:
+                    mood.captions.extend(captions)
+            logging.info(f"Level {level} captions: {len(captions)} applied — {captions[0][:50]}…")
 
     def _generate_level_caption(self, level: int, applied: "Event | None" = None) -> None:
         """Dedicated single-task AI call for the level caption.
@@ -851,10 +860,31 @@ class AIController:
             content = result["choices"][0]["message"]["content"].strip()
             config = self._parse_json_content(content, "caption")
 
-            caption = str(config.get("caption", "")).strip()
-            if not caption:
-                logging.warning(f"Level {level} caption returned empty — keeping pack caption")
+            # The model returns a pool (JSON array). Lenient degrade:
+            #  - a bare string (old single-caption shape / a lazy model) -> 1-item pool
+            #  - non-list / non-str -> []
+            # Per item: string-only, 12-word cap (same as the old single caption),
+            # case-insensitive exact-dedup. 7 distinct -> 7-deep pool; 1 -> old
+            # behavior; 0 -> fall through to the empty guard below.
+            raw = config.get("captions")
+            if isinstance(raw, str):
+                raw = [raw]
+            if not isinstance(raw, list):
+                raw = []
+            captions: list[str] = []
+            seen: set[str] = set()
+            for c in raw:
+                if not isinstance(c, str):
+                    continue
+                c = " ".join(c.split()[:12])
+                key = c.lower()
+                if c and key not in seen:
+                    seen.add(key)
+                    captions.append(c)
+            if not captions:
+                logging.warning(f"Level {level} caption pool returned empty — keeping pack caption")
                 return
+            logging.info(f"Level {level} caption pool: {len(captions)} captions")
 
             # Re-check the stale guard after the API round-trip (level could
             # have advanced while we were waiting on the model).
@@ -862,8 +892,8 @@ class AIController:
                 logging.info(f"Level {level} caption discarded — already at level {self.state.corruption_level}")
                 return
 
-            self._apply_level_caption(level, caption)
-            logging.info(f"Level {level} caption generated and applied by AI")
+            self._apply_level_caption(level, captions)
+            logging.info(f"Level {level} caption pool generated and applied by AI ({len(captions)} captions)")
 
         except Exception as e:
             logging.warning(f"Level caption generation failed for level {level}: {e} — keeping pack caption")

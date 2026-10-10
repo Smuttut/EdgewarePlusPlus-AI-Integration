@@ -51,7 +51,7 @@ class Pack:
         self.block_corruption_moods()
 
         # AI-generated level caption (injected into active moods' caption pools)
-        self._ai_caption = None
+        self._ai_caption = []
 
         # Media
         self.images = list_media(self.paths.image, filetype.is_image)
