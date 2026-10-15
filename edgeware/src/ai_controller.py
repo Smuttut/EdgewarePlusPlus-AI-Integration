@@ -26,7 +26,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
-from threading import Event, Lock, Thread
+from threading import Event, Lock, RLock, Thread
 from typing import Any
 
 import urllib.error
@@ -1060,6 +1060,7 @@ class AIController:
         self._ready: deque[_ReadyTts] = deque()
         self._ready_lock = Lock()
         self._forced_view_playing: bool = False
+        self._forced_view_active: float = 0.0  # timestamp of the last FV popup spawn (spam hold window)
         self._tts_lock = Lock()
         self._tts_inflight = False  # True while synth or play is processing an item
         self._tts_active_count = 0  # audio sources currently playing (worker + forced view)
@@ -1068,7 +1069,7 @@ class AIController:
         # emitting. play_audio_file blocks for the full duration, so the
         # lock is held for the whole play and the next caller (queue worker,
         # forced view, burst) waits.
-        self._tts_playback_lock = Lock()
+        self._tts_playback_lock = RLock()  # re-entrant: forced view holds it while _play_tts_file acquires it inside
         self._tts_counter = 0
         self._tts_frequency = self.settings.ai_forced_tts_frequency or FORCED_TTS_FREQUENCY
         self._last_tts_time = 0.0
@@ -2923,28 +2924,32 @@ class AIController:
             popups build on the main thread via RollTarget — mirror that."""
             try:
                 from features.forced_view_popup import ForcedViewPopup
-                ForcedViewPopup(root, self.settings, self.pack, self.state, img_path, comment)
+                ForcedViewPopup(root, self.settings, self.pack, self.state, img_path, comment,
+                                on_close=self._clear_forced_view_hold)
+                # Spam hold window opens: while the forced view image is on
+                # screen, spam closes earn no XP / moving / tease / bursts.
+                self._forced_view_active = time.time()
                 logging.info(f"AI forced view: {img_name}, comment: {comment[:50]}")
             except Exception as e:
                 logging.warning(f"Failed to spawn forced view popup: {e}")
 
-        # Play the TTS and spawn the popup in sync: the popup's fade timer starts
-        # when the voice starts, not when we got around to building the window.
+        # Play the TTS and spawn the popup in sync. The playback lock IS the
+        # sync gate: while we hold it, the player is flag-paused
+        # (_forced_view_playing) and nothing else can be emitting, so the voice
+        # starts immediately after we schedule the popup — the popup can never
+        # lead the voice, even if the queue was warm (the old drain wait raced
+        # the in-flight line; the lock waits for it deterministically).
         if self.settings.ai_tts_enabled and tmp_path:
             import os
-            # Stage 1: wait for the WHOLE pipeline to catch up (synth producer
-            # done AND player done) so pending queue lines land first, then
-            # play the forced view. The player waits for us in return via
-            # _forced_view_playing, so exactly one audio source plays at a time.
-            self._turn_step("fv wait_tts_drained start")
-            self._wait_tts_drained()
-            self._turn_step("fv wait_tts_drained done")
+            self._turn_step("fv audio gate start")
             self._forced_view_playing = True
             try:
-                root.after(0, _spawn_popup)
-                self._turn_step("fv play start")
-                self._play_tts_file(tmp_path)
-                self._turn_step("fv play done")
+                with self._tts_playback_lock:
+                    # Holding it = the in-flight line is done; voice starts now.
+                    root.after(0, _spawn_popup)
+                    self._turn_step("fv play start")
+                    self._play_tts_file(tmp_path)
+                    self._turn_step("fv play done")
             finally:
                 self._forced_view_playing = False
             try:
@@ -2954,6 +2959,11 @@ class AIController:
         else:
             # TTS disabled or synthesis failed: no audio to sync to — show now.
             root.after(0, _spawn_popup)
+
+    def _clear_forced_view_hold(self) -> None:
+        """Fired (Tk thread) when a forced-view popup fades and closes: the spam
+        hold window ends — spam closes resume awarding XP / bursts normally."""
+        self._forced_view_active = 0.0
 
     def _turn_step(self, label: str) -> None:
         """Timestamp a stage within the current turn thread.
@@ -3073,7 +3083,11 @@ class AIController:
             spam_window = getattr(self.settings, "ai_spam_close_window", 5)
             now = time.time()
             recent = [t for t in self.behavior.close_times if now - t < spam_window]
-            if len(recent) >= 5:
+            # Spam hold: while a forced-view popup is on screen, spam closes
+            # earn nothing — no XP, no moving popups, no TTS tease, no bursts.
+            # The user is staring at the picture; the spam reaction resumes
+            # when the popup fades (on_close clears _forced_view_active).
+            if len(recent) >= 5 and not self._forced_view_active:
                 # Skip spam detection during cooldown after burst ends
                 if self._spam_cooldown > 0:
                     pass
@@ -3138,9 +3152,13 @@ class AIController:
                 if time.time() - self._last_forced_view_time >= fv_min_interval:
                     self._forced_view_turns_since_last = 0
                     self._last_forced_view_time = time.time()
-                    self._turn_step("forced_view enter")
-                    self._run_forced_view(root)
-                    self._turn_step("forced_view done")
+                    self._turn_step("fv spawn")
+                    # FV on its own worker thread: it blocks for vision +
+                    # synthesis + (behind the playback lock) the in-flight
+                    # line, so it must not occupy the turn thread — while it
+                    # runs, spam-close XP, time XP and level-up announces keep
+                    # ticking on subsequent turns.
+                    Thread(target=self._run_forced_view, args=(root,), daemon=True).start()
                     logging.info(f"AI forced view auto-triggered (every {self.settings.ai_forced_view_frequency} turns)")
             else:
                 # Reset moving speech flag when not spam-closing

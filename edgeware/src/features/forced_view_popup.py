@@ -33,12 +33,13 @@ class ForcedViewPopup:
     """Oversized popup that forces the user to admire an image for a set duration.
     No close button, no click-to-close — it just disappears on its own."""
 
-    def __init__(self, root, settings: Settings, pack: Pack, state: State, image_path: Path, comment: str) -> None:
+    def __init__(self, root, settings: Settings, pack: Pack, state: State, image_path: Path, comment: str, on_close=None) -> None:
         self.root = root
         self.settings = settings
         self.pack = pack
         self.state = state
         self.media = image_path
+        self.on_close = on_close  # controller callback: fired when the popup fades + closes
 
         # Pick a random monitor
         self.monitor = utils.random_monitor(self.settings)
@@ -170,3 +171,10 @@ class ForcedViewPopup:
             self.window.destroy()
         except Exception:
             pass
+        # Controller hook (spam hold window ends, etc.). try/except'd: a
+        # callback failure must never leave the popup unclosed.
+        if self.on_close is not None:
+            try:
+                self.on_close()
+            except Exception:
+                pass
