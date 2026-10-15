@@ -2582,26 +2582,40 @@ class AIController:
 
     # ---- Vision helpers ----
 
-    def _encode_image(self, image_path: str | Path, max_size: int = 1080) -> str | None:
-        """Encode an image file as base64 string, resizing if too large."""
+    @staticmethod
+    def _sniff_image_mime(data: bytes) -> str:
+        if data[:8] == b"\x89PNG\r\n\x1a\n":
+            return "image/png"
+        if data[:2] == b"\xff\xd8":
+            return "image/jpeg"
+        if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            return "image/webp"
+        if data[:6] in (b"GIF87a", b"GIF89a"):
+            return "image/gif"
+        return "image/png"
+
+    def _encode_image(self, image_path: str | Path) -> tuple[str, str] | None:
+        """Encode an image file as base64, returning (base64, mime).
+        Cap on: longest side 1600px + q80 JPEG. Cap off: raw bytes, MIME sniffed."""
         try:
+            data = Path(image_path).read_bytes()
+        except (OSError, IOError) as e:
+            logging.warning(f"Failed to read image {image_path}: {e}")
+            return None
+        if getattr(self.settings, "ai_vision_cap", 0):
             from PIL import Image
-            img = Image.open(image_path)
-            # Convert palette/RGBA/LA/any exotic mode to RGB — JPEG can't write those
+            import io
+            img = Image.open(io.BytesIO(data))
             if img.mode not in ("RGB", "L"):
-                logging.debug(f"Converted image mode {img.mode} -> RGB for JPEG encoding: {image_path}")
                 img = img.convert("RGB")
-            # Resize if larger than max_size on either axis
+            max_size = 1600
             if max(img.size) > max_size:
                 ratio = max_size / max(img.size)
-                new_size = (int(img.size[0] * ratio), int(img.size[1] * ratio))
-                img = img.resize(new_size, Image.LANCZOS)
-            import io
+                img = img.resize((int(img.size[0] * ratio), int(img.size[1] * ratio)), Image.LANCZOS)
             buf = io.BytesIO()
             img.save(buf, format="JPEG", quality=80)
-            return base64.b64encode(buf.getvalue()).decode("utf-8")
-        except (OSError, IOError) as e:
-            logging.warning(f"Failed to encode image {image_path}: {e}")
+            return base64.b64encode(buf.getvalue()).decode("utf-8"), "image/jpeg"
+        return base64.b64encode(data).decode("utf-8"), self._sniff_image_mime(data)
             # ---- Screen awareness (async, every N turns) ----
 
     def _query_vision(self, image_path: str | Path, prompt: str) -> dict | None:
@@ -2611,9 +2625,10 @@ class AIController:
         model = self.settings.ai_model
 
         # Encode image
-        base64_img = self._encode_image(image_path)
-        if not base64_img:
+        enc = self._encode_image(image_path)
+        if not enc:
             return None
+        b64_img, mime = enc
 
         # Build vision message
         messages = [
@@ -2622,7 +2637,7 @@ class AIController:
                 "role": "user",
                 "content": [
                     {"type": "text", "text": "Analyze this image:"},
-                    {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{base64_img}"}},
+                    {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64_img}"}},
                 ],
             },
         ]

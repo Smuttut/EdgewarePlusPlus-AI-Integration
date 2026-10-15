@@ -154,6 +154,13 @@ class AIControllerTab(ScrollFrame):
         media_toggle.grid(0, 0)
         ConfigMessage(vision_section, "(video/audio/caption counts nudge a mood's classified intensity — off = the AI content classification is the sole driver)").pack()
 
+        # Resolution cap toggle
+        cap_row = ConfigRow(vision_section)
+        cap_row.pack()
+        cap_toggle = ConfigToggle(cap_row, "Resolution cap (1600px)", variable=vars.ai_vision_cap)
+        cap_toggle.grid(0, 0)
+        ConfigMessage(vision_section, "(on = downscale to 1600px longest side + q80 JPEG; off = original file bytes in their original format — local LLMs don't care about bandwidth)").pack()
+
         # Forced View section
         fv_section = ConfigSection(self.viewPort, "Forced View", "The AI picks a random image from the active mood, analyzes it with vision, and spawns an oversized popup (40-70% screen) with no close button. It speaks a teasing TTS line about the image. The popup auto-destroys after a set duration. Forces the user to admire a specific image~")
         fv_section.pack()

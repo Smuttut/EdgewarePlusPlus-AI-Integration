@@ -262,6 +262,7 @@ CONFIG_ITEMS = {
     "ai_vision_samples": Item("aiVisionSamples", NONNEGATIVE, IntVar, int),
     "ai_vision_mood_themes": Item("aiVisionMoodThemes", BOOLEAN, BooleanVar, bool),
     "ai_vision_media_impact": Item("aiVisionMediaImpact", BOOLEAN, BooleanVar, bool),
+    "ai_vision_cap": Item("aiVisionCap", BOOLEAN, BooleanVar, bool),
     # AI Forced View
     "ai_forced_view_enabled": Item("aiForcedViewEnabled", BOOLEAN, BooleanVar, bool),
     "ai_forced_view_frequency": Item("aiForcedViewFrequency", NONNEGATIVE, IntVar, int),

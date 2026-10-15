@@ -148,6 +148,7 @@
   "aiVisionSamples": 2,
   "aiVisionMoodThemes": 1,
   "aiVisionMediaImpact": 1,
+  "aiVisionCap": 0,
   "aiForcedViewEnabled": 1,
   "aiForcedViewFrequency": 10,
   "aiForcedViewDuration": 30,
