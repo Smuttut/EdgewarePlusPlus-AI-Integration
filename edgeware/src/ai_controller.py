@@ -1102,7 +1102,7 @@ class AIController:
 
         # Forced view tracking
         self._forced_view_turns_since_last = 0
-        self._last_forced_view_time = 0.0
+        self._last_forced_view_time = 0.0  # timestamp of the last FV popup DESPAWN (min-interval clock starts at close, L59)
 
         # ── Turn-thread stall diagnostics ──
         # The whole AI layer runs in ONE turn thread (gated by _ai_turn_lock).
@@ -2976,9 +2976,13 @@ class AIController:
             root.after(0, _spawn_popup)
 
     def _clear_forced_view_hold(self) -> None:
-        """Fired (Tk thread) when a forced-view popup fades and closes: the spam
-        hold window ends — spam closes resume awarding XP / bursts normally."""
+        """Fired (Tk thread) when a forced-view popup fades and closes: the
+        spam hold window ends, AND the min-interval clock starts — the next
+        forced view can't fire until `aiForcedViewMinInterval` seconds AFTER
+        this despawn (L59: was spawn-referenced, which the popup outlived,
+        so the gate passed before it ever meant anything)."""
         self._forced_view_active = 0.0
+        self._last_forced_view_time = time.time()
 
     def _turn_step(self, label: str) -> None:
         """Timestamp a stage within the current turn thread.
@@ -3160,24 +3164,35 @@ class AIController:
 
             # Forced View: auto-trigger based on frequency setting + time cap
             self._turn_step("forced_view check")
-            self._forced_view_turns_since_last += 1
-            if self.settings.ai_forced_view_enabled and self._forced_view_turns_since_last >= self.settings.ai_forced_view_frequency:
-                # Time-based cap: don't fire if not enough seconds have passed
-                fv_min_interval = self.settings.ai_forced_view_min_interval or 20
-                if time.time() - self._last_forced_view_time >= fv_min_interval:
-                    self._forced_view_turns_since_last = 0
-                    self._last_forced_view_time = time.time()
-                    self._turn_step("fv spawn")
-                    # FV on its own worker thread: it blocks for vision +
-                    # synthesis + (behind the playback lock) the in-flight
-                    # line, so it must not occupy the turn thread — while it
-                    # runs, spam-close XP, time XP and level-up announces keep
-                    # ticking on subsequent turns.
-                    Thread(target=self._run_forced_view, args=(root,), daemon=True).start()
-                    logging.info(f"AI forced view auto-triggered (every {self.settings.ai_forced_view_frequency} turns)")
+            if self._forced_view_active:
+                # Popup still on screen: "turns until next forced view"
+                # freezes. L57 let turns keep ticking under the popup, so
+                # without this guard the counter would re-reach frequency
+                # while the image was still up and the min-interval gate
+                # (spawn-referenced, outlived by the popup) would pass --
+                # back-to-back forced views. Counter resumes at its
+                # frozen value once the popup despawns.
+                pass
             else:
-                # Reset moving speech flag when not spam-closing
-                self._moving_speaking = False
+                self._forced_view_turns_since_last += 1
+                if self.settings.ai_forced_view_enabled and self._forced_view_turns_since_last >= self.settings.ai_forced_view_frequency:
+                    # Time-based cap: don't fire if not enough seconds have
+                    # passed since the last forced view DEspawned (L59: was
+                    # spawn-referenced; the popup outlives the interval).
+                    fv_min_interval = self.settings.ai_forced_view_min_interval or 20
+                    if time.time() - self._last_forced_view_time >= fv_min_interval:
+                        self._forced_view_turns_since_last = 0
+                        self._turn_step("fv spawn")
+                        # FV on its own worker thread: it blocks for vision +
+                        # synthesis + (behind the playback lock) the in-flight
+                        # line, so it must not occupy the turn thread -- while
+                        # it runs, spam-close XP, time XP and level-up
+                        # announces keep ticking on subsequent turns.
+                        Thread(target=self._run_forced_view, args=(root,), daemon=True).start()
+                        logging.info(f"AI forced view auto-triggered (every {self.settings.ai_forced_view_frequency} turns)")
+                else:
+                    # Reset moving speech flag when not spam-closing
+                    self._moving_speaking = False
 
             if self.behavior.is_leaving_be:
                 self.add_xp(XP_LEAVE_BE_BONUS, "leave-be")

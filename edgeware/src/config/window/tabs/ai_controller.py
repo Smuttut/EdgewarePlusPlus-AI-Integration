@@ -209,7 +209,7 @@ class AIControllerTab(ScrollFrame):
         fv_interval_entry = Entry(fv_interval_frame, textvariable=vars.ai_forced_view_min_interval, width=8)
         fv_interval_entry.pack(side="left", padx=2)
         set_enabled_when(fv_interval_entry, enabled=(vars.ai_forced_view_enabled, True))
-        ConfigMessage(fv_section, "(default: 20, min seconds between forced view fires)").pack()
+        ConfigMessage(fv_section, "(default: 20, min seconds after a forced view closes before the next can fire)").pack()
 
         # Forced view border width (px, 0 = off; color follows the active UI theme)
         fv_border_frame = Frame(fv_section)
