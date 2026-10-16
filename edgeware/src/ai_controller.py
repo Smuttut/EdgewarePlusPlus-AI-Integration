@@ -47,6 +47,7 @@ class _PendingTts:
     priority: bool = False      # Stage 2: jump the queue (burst start/end)
     on_play: Any = None         # Stage 2: fire when playback starts (player thread)
     on_done: Any = None         # Stage 2: fire when playback finishes (reserved)
+    epoch: int = 0              # L60: generation epoch — invalid if a level-up flush bumped it
 
 
 @dataclass
@@ -58,6 +59,7 @@ class _ReadyTts:
     priority: bool = False      # Stage 2: carried through — appendleft into _ready
     on_play: Any = None         # Stage 2: fired by the player before playback
     on_done: Any = None         # Stage 2: fired by the player after playback
+    epoch: int = 0              # L60: inherits the pending line's generation epoch
 
 
 
@@ -1059,6 +1061,11 @@ class AIController:
         self._tts_queue: deque[_PendingTts] = deque()
         self._ready: deque[_ReadyTts] = deque()
         self._ready_lock = Lock()
+        # L60: generation epoch for TTS lines. Bumped by _flush_tts_stale on
+        # every level-up: any line (pending, synth-in-flight, or ready) still
+        # stamped with the OLD epoch describes the pre-level-up state and is
+        # dropped instead of played.
+        self._tts_epoch = 0
         self._forced_view_playing: bool = False
         self._forced_view_active: float = 0.0  # timestamp of the last FV popup spawn (spam hold window)
         self._tts_lock = Lock()
@@ -1440,6 +1447,10 @@ class AIController:
             self.settings.ai_turn_delay = self.corruption_floors[current]["delay_ms"]
             floor = self.corruption_floors[current]
             logging.info(f"━━━ CORRUPTION ADVANCED to Level {current}! (XP: {self.corruption_xp:.1f}/{threshold}) delay={self.settings.ai_turn_delay}ms")
+            # L60: drop pre-flush lines (old level/moods) BEFORE the level
+            # caption thread is spawned below — it enqueues the new-level line
+            # with the fresh epoch, so it survives the flush.
+            self._flush_tts_stale(f"dynamic level up to {current}")
 
             # Apply floor settings and generate level config + caption async.
             # Same event handshake as the startup spawn: the caption waits until
@@ -1588,7 +1599,38 @@ class AIController:
 
             self._spoken_lines.append(text)
             self._tts_queue.append(_PendingTts(text=text, tag=tag, first_message=first_message,
-                                               priority=priority, on_play=on_play, on_done=on_done))
+                                               priority=priority, on_play=on_play, on_done=on_done,
+                                               epoch=self._tts_epoch))
+
+    def _flush_tts_stale(self, reason: str) -> None:
+        """Drop every queued/synthesized TTS line — they describe the
+        pre-level-up state (level/moods as of generation time). The level-up
+        line and the level caption are enqueued AFTER this flush (AI call /
+        level_applied handshake), so they carry the new epoch and survive.
+        Lines still mid-synth are discarded by the synth loop's epoch check.
+        Releases the first-message speak gate if its line was dropped
+        unplayed (same rule as the synth-failure paths — without this the AI
+        would go silent forever)."""
+        with self._tts_lock:
+            had_first = any(p.first_message for p in self._tts_queue)
+            self._tts_queue.clear()
+            self._tts_epoch += 1
+        with self._ready_lock:
+            ready_items = list(self._ready)
+            self._ready.clear()
+        # Unlink OUTSIDE the lock: file I/O under _ready_lock would hold up the
+        # synth loop's backpressure check (it polls the lock in a tight loop).
+        for r in ready_items:
+            if r.first_message:
+                had_first = True
+            try:
+                os.unlink(r.file_path)
+            except OSError:
+                pass
+        if had_first and self._first_message_playing:
+            self._first_message_playing = False
+            logging.info("TTS flush: first-message gate released (line dropped unplayed)")
+        logging.info(f"TTS flush ({reason}): dropped stale queue+ready lines (epoch {self._tts_epoch - 1} -> {self._tts_epoch})")
 
     def _tts_play_loop(self) -> None:
         """Persistent TTS player (consumer) — plays finished audio files in order.
@@ -1612,6 +1654,24 @@ class AIController:
             with self._ready_lock:
                 item = self._ready.popleft() if self._ready else None
             if item is None:
+                time.sleep(0.1)
+                continue
+
+            # L60: final line of defense for a stale file. Two interleavings are
+            # closed upstream: (A) synth appended BEFORE the flush's ready-clear —
+            # the flush's clear+unlink catches it; (B) the flush's epoch increment
+            # landed BEFORE synth's epoch read — synth's stale check discards it.
+            # One residual remains: synth read the old epoch, the flush ran, THEN
+            # synth appended. A stale file can only exist if it slipped that way —
+            # drop it instead of playing a line about the old level.
+            if item.epoch < self._tts_epoch:
+                logging.info(f"TTS worker: stale epoch line dropped ({item.tag}, epoch {item.epoch} < {self._tts_epoch})")
+                try:
+                    os.unlink(item.file_path)
+                except OSError:
+                    pass
+                if item.first_message:
+                    self._first_message_playing = False
                 time.sleep(0.1)
                 continue
 
@@ -1768,22 +1828,38 @@ class AIController:
             try:
                 path = self._synthesize(item.text)
                 if path:
-                    with self._ready_lock:
-                        if item.priority:
-                            # Stage 2: jump to the front of the ready buffer so
-                            # the priority line plays NEXT (before queued lines).
-                            self._ready.appendleft(_ReadyTts(tag=item.tag, file_path=path,
+                    stale_after_flush = item.epoch < self._tts_epoch
+                    if stale_after_flush:
+                        # L60: a level-up flushed while this pre-flush line was
+                        # being synthesized — discard the file, never play it.
+                        if item.first_message:
+                            self._first_message_playing = False
+                    else:
+                        with self._ready_lock:
+                            if item.priority:
+                                # Stage 2: jump to the front of the ready buffer so
+                                # the priority line plays NEXT (before queued lines).
+                                self._ready.appendleft(_ReadyTts(tag=item.tag, file_path=path,
+                                                                 first_message=item.first_message,
+                                                                 priority=item.priority,
+                                                                 on_play=item.on_play,
+                                                                 on_done=item.on_done,
+                                                                 epoch=item.epoch))
+                            else:
+                                self._ready.append(_ReadyTts(tag=item.tag, file_path=path,
                                                              first_message=item.first_message,
                                                              priority=item.priority,
                                                              on_play=item.on_play,
-                                                             on_done=item.on_done))
-                        else:
-                            self._ready.append(_ReadyTts(tag=item.tag, file_path=path,
-                                                         first_message=item.first_message,
-                                                         priority=item.priority,
-                                                         on_play=item.on_play,
-                                                         on_done=item.on_done))
-                    logging.debug(f"TTS synth: ready {item.tag} (+{time.time() - synth_start:.1f}s)")
+                                                             on_done=item.on_done,
+                                                             epoch=item.epoch))
+                    if stale_after_flush:
+                        try:
+                            os.unlink(path)
+                        except OSError:
+                            pass
+                        logging.info(f"TTS synth: stale line dropped after flush ({item.tag})")
+                    else:
+                        logging.debug(f"TTS synth: ready {item.tag} (+{time.time() - synth_start:.1f}s)")
                 else:
                     logging.debug(f"TTS synth: skipped/failed (+{time.time() - synth_start:.1f}s)")
                     if item.first_message:
@@ -2571,14 +2647,14 @@ class AIController:
 
             if line:
                 logging.info(f"Level-up TTS (AI): '{line}'")
-                self._enqueue_tts(line)
+                self._enqueue_tts(line, tag="level", priority=True)
             else:
                 logging.warning("Level-up TTS: empty response, using fallback")
-                self._enqueue_tts(f"Level {level}~ The intensity is rising~")
+                self._enqueue_tts(f"Level {level}~ The intensity is rising~", tag="level", priority=True)
 
         except Exception as e:
             logging.warning(f"Level-up TTS failed: {e}, using fallback")
-            self._enqueue_tts(f"Level {level}~ The intensity is rising~")
+            self._enqueue_tts(f"Level {level}~ The intensity is rising~", tag="level", priority=True)
 
     # ---- Vision helpers ----
 
@@ -3083,6 +3159,10 @@ class AIController:
                 current = self.state.corruption_level
                 if current > self._last_announced_level:
                     self._last_announced_level = current
+                    # L60: drop pre-flush lines (they name the old level/moods)
+                    # BEFORE the level-up line + level caption are enqueued, so
+                    # those two carry the new epoch and the stale ones are gone.
+                    self._flush_tts_stale(f"pack level up to {current}")
                     self._announce_level_up(current)
 
             # XP System: add time-based XP every turn (configurable, stored as hundredths)
