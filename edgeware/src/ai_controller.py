@@ -386,6 +386,7 @@ Return ONLY a JSON object like: {{"theme": "<the explicit theme summary>", "inte
 
 AI_INTENSITY_MAX = 20
 MEDIA_BONUS_MAX = 6  # media richness is a nudge, never outranks content
+SCENE_MOOD_CAP = 5  # L61: max moods in 'The Current Scene' (top-N by intensity)
 
 # Shared 1-20 explicitness bands — injected into both vision prompts
 # (per-image pre-analysis + mood-theme synthesis) via {bands} so the
@@ -643,30 +644,44 @@ class AIController:
         api_key = self.settings.ai_api_key
         model = self.settings.ai_model
 
-        # Build mood intensity summary from pre-analysis
+        # Floor reference (minimums) — L61: resolved BEFORE mood_summary,
+        # because the themed section below picks this level's active moods.
+        floor = self.corruption_floors.get(level, {})
+        special_type = floor.get("special_type", "normal")
+
+        # Build mood summary from pre-analysis (L61: bounded for big packs).
+        # Ranked list for ALL moods (name + intensity + counts, NO theme) —
+        # the mood order is already deterministic (final_intensity), so the
+        # AI's only real mood judgment is pool curation + skin pick, which
+        # needs the ranked list but not 30 full themes. Full theme ONLY for
+        # the top-SCENE_MOOD_CAP (by intensity) of THIS level's active moods.
         mood_summary = ""
         if self.pre_analysis_cache:
             for mood_name, data in sorted(self.pre_analysis_cache.items(), key=lambda x: x[1].get("final_intensity", 6)):
                 mood_summary += (
                     f"  - {mood_name}: intensity {data.get('final_intensity', 'N/A')}, "
-                    f"{data.get('image_count', 0)} images, {data.get('video_count', 0)} videos, "
-                    f"{data.get('audio_count', 0)} audio, {data.get('hypno_count', 0)} hypno, "
-                    f"{data.get('caption_count', 0)} captions"
+                    f"{data.get('image_count', 0)} img, {data.get('video_count', 0)} vid, "
+                    f"{data.get('audio_count', 0)} aud"
                 )
-                theme = data.get("theme", "").strip()
-                if theme:
-                    mood_summary += f" — theme: {theme}"
                 mood_summary += "\n"
+            level_moods = floor.get("active_moods", [])
+            themed = [m for m in sorted(level_moods,
+                                        key=lambda m: (-self.pre_analysis_cache.get(m, {}).get("final_intensity", 0), m))
+                      if m in self.pre_analysis_cache
+                      and self.pre_analysis_cache[m].get("theme", "").strip()]
+            themed = themed[:SCENE_MOOD_CAP]
+            if themed:
+                mood_summary += "  Full themes for THIS level's dominant active moods:\n"
+                for mood_name in themed:
+                    mood_summary += (
+                        f"    {mood_name}: {self.pre_analysis_cache[mood_name]['theme'].strip()}\n"
+                    )
 
         # User behavior summary
         close_rate = round(self.behavior.close_rate, 2)
         is_spam = self.behavior.is_spam_closing
         is_leaving = self.behavior.is_leaving_be
         idle_secs = self.behavior.idle_seconds
-
-        # Floor reference (minimums)
-        floor = self.corruption_floors.get(level, {})
-        special_type = floor.get("special_type", "normal")
 
         # Special type context for AI
         special_context = ""
@@ -1207,23 +1222,35 @@ class AIController:
             mood_to_files.setdefault(mood, []).append(filename)
         return mood_to_files
 
-    def _active_mood_themes(self) -> str:
+    def _active_mood_themes(self, focus_mood: str = "") -> str:
         """Return a compact block of mood themes for the currently active moods.
 
         Empty string when the toggle is off or no active mood has a theme.
-        Used to inject mood context into TTS / level-config prompts.
+        L61: capped to the top SCENE_MOOD_CAP by pre-analysis final_intensity
+        (the model can't meaningfully react to 25 moods; the dominant few
+        carry the content; ties break by name so the cap is deterministic).
+        focus_mood (the FV image's own mood) is ALWAYS included, even when it
+        ranks below the cap, so a low-intensity-mood forced view keeps the
+        context its comment is supposed to center on.
         """
         if not getattr(self.settings, "ai_vision_mood_themes", 1):
             return ""
         active = list(self.pack.active_moods) if self.pack.active_moods else []
+        if not active:
+            return ""
+
+        def _rank(m: str) -> int:
+            return self.pre_analysis_cache.get(m, {}).get("final_intensity", 0)
+
+        ranked = sorted(active, key=lambda m: (-_rank(m), m))
+        top = ranked[:SCENE_MOOD_CAP]
+        if focus_mood and focus_mood in active and focus_mood not in top:
+            top.append(focus_mood)
+
         lines = []
-        for mood in active:
-            data = self.pre_analysis_cache.get(mood, {})
-            theme = data.get("theme", "").strip()
-            if theme:
-                lines.append(f"- {mood}: {theme}")
-            else:
-                lines.append(f"- {mood}")
+        for mood in top:
+            theme = self.pre_analysis_cache.get(mood, {}).get("theme", "").strip()
+            lines.append(f"- {mood}: {theme}" if theme else f"- {mood}")
         if not lines:
             return ""
         return "Active mood themes (what each mood is about):\n" + "\n".join(lines) + "\n"
@@ -2187,7 +2214,7 @@ class AIController:
             return ""
         return "## User Note\n" + "\n\n".join(parts)
 
-    def build_session_prompt(self, task_text: str, popup_count: int | None = None, level: int | None = None, dest: str = "") -> str:
+    def build_session_prompt(self, task_text: str, popup_count: int | None = None, level: int | None = None, dest: str = "", focus_mood: str = "") -> str:
         """Assemble the full centralized system prompt for one AI/TTS trigger.
 
         Every section is computed fresh and appended ONLY when it has content,
@@ -2204,6 +2231,11 @@ class AIController:
 
         `popup_count` (optional): the current popup count, rendered as a
         'Popups: N' line inside the Session State block when provided.
+
+        `focus_mood` (optional, L61): the mood to force-include in the scene
+        block even when the intensity cap would drop it — the forced view
+        passes the FV image's own mood so a low-intensity FV keeps the theme
+        its comment is supposed to center on.
         """
         sections: list[str] = [self.experience_card.preamble()]
 
@@ -2243,7 +2275,9 @@ class AIController:
         sections.append("## Session State\n" + self._session_state_block(state_level, popup_count=popup_count))
 
         # The Current Scene — active mood themes + the content instruction.
-        mood_block = self._active_mood_themes()
+        # L61: scene block capped to top-SCENE_MOOD_CAP by intensity, with
+        # focus_mood (the FV image's mood) always kept.
+        mood_block = self._active_mood_themes(focus_mood)
         if mood_block:
             scene = "## The Current Scene\n" + mood_block
             content_instruction = self._mood_content_instruction()
@@ -2353,7 +2387,7 @@ class AIController:
         # current corruption_level. (The level parameter stays for the tier
         # escalation context the old builder derived from it; the assembler
         # now owns the tier from live state.)
-        return self.build_session_prompt(task_text, dest="forced_view")
+        return self.build_session_prompt(task_text, dest="forced_view", focus_mood=mood_name)
 
     def _build_burst_tts_prompt(self, phase: str) -> str:
         """Build a focused prompt for buttonless burst TTS line generation.
