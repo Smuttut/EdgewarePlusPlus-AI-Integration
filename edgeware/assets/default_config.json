@@ -166,6 +166,7 @@
   "aiTtsVoice": "en-US-AvaMultilingualNeural",
   "aiTtsCleanupSymbols": "~",
   "aiCorruptionBar": 1,
+  "aiLevelControls": 1,
   "aiCharacterCard": "default",
   "aiExperienceCard": "default",
   "aiUserDescription": "",

@@ -24,6 +24,7 @@ Corruption Bar — A floating, borderless bar at the top-center of the screen sh
 
 import colorsys
 import logging
+from threading import Thread
 from tkinter import Frame, Label, Toplevel, Canvas, TclError, Button
 
 from config.settings import Settings
@@ -103,6 +104,29 @@ class CorruptionBar:
         self.frame = Frame(self.window, bg="#1a1a1a", padx=self.padding, pady=5)
         self.frame.pack(fill="both", expand=True)
 
+        # L62: level controls — ◀ (back, AI-consented), ⏸/▶ (XP pause), ▶
+        # (forward, AI-consented). Packed left of everything; visibility +
+        # dimming are re-evaluated in _update_loop every 500ms (the bar's
+        # existing heartbeat — no extra timer).
+        lc_font = ("Helvetica", 11, "bold")
+        lc_kw = dict(
+            bg="#3a3a3a",
+            fg="#cccccc",
+            activebackground="#5a5a5a",
+            activeforeground="#ffffff",
+            font=lc_font,
+            width=3,
+            highlightthickness=0,
+            bd=1,
+            relief="raised",
+        )
+        self.prev_btn = Button(self.frame, text="◀", **lc_kw)
+        self.pause_btn = Button(self.frame, text="⏸", **lc_kw)
+        self.next_btn = Button(self.frame, text="▶", **lc_kw)
+        self.prev_btn.config(command=self._on_prev)
+        self.pause_btn.config(command=self._on_pause)
+        self.next_btn.config(command=self._on_next)
+
         # Level text
         self.level_label = Label(
             self.frame,
@@ -178,10 +202,17 @@ class CorruptionBar:
         self._update_loop()
 
     def _position_bar(self) -> None:
-        """Position bar at top-center of primary monitor."""
+        """Position bar at top-center of primary monitor.
+
+        L62: center on the frame's ACTUAL requested width (buttons + labels +
+        bar) instead of the hardcoded 300px — the bar was drifting off-center
+        once the cum/level buttons made it wider than the progress canvas.
+        """
         try:
+            self.frame.update_idletasks()
+            actual_w = max(self.frame.winfo_reqwidth(), self.bar_width + self.padding * 2)
             sw = self.root.winfo_screenwidth()
-            x = (sw - self.bar_width - self.padding * 2) // 2
+            x = max(0, (sw - actual_w) // 2)
             self.window.geometry(f"+{x}+5")
         except Exception:
             self.window.geometry(f"+{self.bar_width // 2}+5")
@@ -290,10 +321,16 @@ class CorruptionBar:
             self.window.update()
         except TclError:
             return
+        self._update_level_buttons()
         self.root.after(500, self._update_loop)
 
     def _update_button_visibility(self) -> None:
-        """Show/hide buttons based on config."""
+        """Show/hide buttons based on config (called at startup)."""
+        self._update_level_buttons()
+        self._update_cum_buttons()
+
+    def _update_cum_buttons(self) -> None:
+        """Cum override buttons (config: Show Cum Override Buttons)."""
         enabled = getattr(self.settings, "ai_cum_override_enabled", True)
         if enabled:
             self.close_btn.pack(side="left", padx=(10, 2))
@@ -301,6 +338,45 @@ class CorruptionBar:
         else:
             self.close_btn.pack_forget()
             self.cumming_btn.pack_forget()
+
+    def _update_level_buttons(self) -> None:
+        """L62: pack + dim the ◀ ⏸ ▶ buttons.
+
+        - config off (ai_level_controls False) -> hidden entirely
+        - ◀ disabled at level 1, ▶ at max (clamped no-ops would confuse)
+        - all three dim while a move judgment is pending (re-entrancy: the
+          engine ignores the click, the dim shows WHY)
+        Runs on the Tk thread every 500ms via _update_loop.
+        """
+        if not getattr(self.settings, "ai_level_controls", True):
+            for b in (self.prev_btn, self.pause_btn, self.next_btn):
+                b.pack_forget()
+            return
+
+        self.prev_btn.pack(side="left", padx=(0, 1))
+        self.pause_btn.pack(side="left", padx=1)
+        self.next_btn.pack(side="left", padx=(1, 8))
+
+        ai = getattr(self.state, "ai_controller", None)
+        pending = bool(getattr(ai, "_level_move_pending", False))
+        locked = bool(getattr(ai, "level_locked", False))
+        level = self.state.corruption_level
+        max_level = getattr(ai, "max_corruption_level", None) or 1
+
+        def _dim(btn: "Button") -> None:
+            btn.config(fg="#555555", activeforeground="#777777")
+
+        for b in (self.prev_btn, self.pause_btn, self.next_btn):
+            if pending:
+                _dim(b)
+            else:
+                b.config(fg="#cccccc", activeforeground="#ffffff")
+
+        self.prev_btn.config(state="disabled" if level <= 1 else "normal")
+        self.next_btn.config(state="disabled" if level >= max_level else "normal")
+        # The pause glyph reflects the live lock state; its dim still follows
+        # the pending rule above.
+        self.pause_btn.config(text="▶" if locked else "⏸", fg="#ffcc66" if locked else ("#555555" if pending else "#cccccc"))
 
     def _toggle_close(self) -> None:
         """Toggle 'Close!' state."""
@@ -329,6 +405,36 @@ class CorruptionBar:
             if not self._close_active:
                 self.state.cum_override_state = "normal"
             self.cumming_btn.config(bg="#3a3a3a")
+
+    # ---- L62: level control button handlers (all run on the Tk thread) ----
+
+    def _controller(self):
+        """The AI controller, or None if AI mode is off (bar is dynamic-only)."""
+        return getattr(self.state, "ai_controller", None)
+
+    def _on_prev(self) -> None:
+        ai = self._controller()
+        if ai is None:
+            return
+        ai.manual_level_move("back")
+
+    def _on_next(self) -> None:
+        ai = self._controller()
+        if ai is None:
+            return
+        ai.manual_level_move("forward")
+
+    def _on_pause(self) -> None:
+        ai = self._controller()
+        if ai is None:
+            return
+        ai.toggle_level_lock()
+        # The glyph flips on the next _update_loop tick (<=500ms); do it
+        # immediately here too so the press feels instant.
+        self.pause_btn.config(
+            text="▶" if getattr(ai, "level_locked", False) else "⏸",
+            fg="#ffcc66" if getattr(ai, "level_locked", False) else "#cccccc",
+        )
 
     def destroy(self) -> None:
         """Destroy the bar."""

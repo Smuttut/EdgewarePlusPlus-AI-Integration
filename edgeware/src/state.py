@@ -72,6 +72,12 @@ class State:
     corruption_xp: int = 0
     cum_override_state: str = "normal"  # "normal" | "close" | "cumming"
 
+    # L62: manual level-move context — set when a ◀/▶ move lands (direction +
+    # the level it moved from), cleared by the next natural (XP) level-up.
+    # Read by the centralized session-state block so every destination can
+    # reference the move while it's live (same pattern as cum_override_state).
+    level_move_context: dict | None = None
+
     keyboard_process: multiprocessing.Process | None = None
     alt_held = False
 

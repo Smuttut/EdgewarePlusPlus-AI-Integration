@@ -304,6 +304,7 @@ CONFIG_ITEMS = {
     "ai_cum_override_enabled": Item("aiCumOverrideEnabled", BOOLEAN, BooleanVar, bool),
     "ai_captions_enabled": Item("aiCaptionsEnabled", BOOLEAN, BooleanVar, bool),
     "ai_corruption_bar": Item("aiCorruptionBar", BOOLEAN, BooleanVar, bool),
+    "ai_level_controls": Item("aiLevelControls", BOOLEAN, BooleanVar, bool),
     # AI Character Cards & Session
     "ai_character_card": Item("aiCharacterCard", STRING, StringVar, str),
     "ai_experience_card": Item("aiExperienceCard", STRING, StringVar, str),

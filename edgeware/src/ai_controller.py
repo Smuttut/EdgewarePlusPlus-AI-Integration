@@ -933,6 +933,106 @@ class AIController:
         except Exception as e:
             logging.warning(f"Level caption generation failed for level {level}: {e} — keeping pack caption")
 
+    def _generate_level_move_judgment(self, direction: str, target: int) -> tuple[str, bool]:
+        """L62: the level-move judgment — a dedicated short AI task (dest="level_move").
+
+        The user pressed ◀ or ▶: the character reacts to the manual move in
+        her own voice AND decides, via the allow field, whether the level
+        actually moves. Identity, anatomy, tier, scene, and dedup all come
+        from the centralized session prompt — same proven pattern as the
+        caption builder above (wait turn lock -> session assembler ->
+        JSON-mode call -> _parse_json_content, the 9th call site).
+
+        Returns (line, allow). Failure of any kind = allow=True, line="" —
+        the AI adds drama, it never holds the user's controls hostage.
+        """
+        current = self.state.corruption_level
+        max_level = self.max_corruption_level
+        target = max(1, min(target, max_level))
+
+        def _mood_names(lvl: int) -> str:
+            moods = self.corruption_floors.get(lvl, {}).get("active_moods", [])
+            return ", ".join(str(m) for m in moods) if moods else "the moods of that level"
+
+        if direction == "back":
+            direction_line = (
+                f"Direction: BACK — from level {current}/{max_level} to level {target}, "
+                f"the level whose mood is: {_mood_names(target)}."
+            )
+        else:
+            skipped = [str(l) for l in range(current + 1, target)]
+            skipped_txt = ", ".join(skipped) if skipped else "none"
+            direction_line = (
+                f"Direction: FORWARD — from level {current}/{max_level} to level {target}, "
+                f"skipping ahead past levels {skipped_txt} to reach a level whose mood is: "
+                f"{_mood_names(target)}."
+            )
+
+        task_text = (
+            "## Task\n"
+            "The user is manually moving the corruption level.\n"
+            f"{direction_line}\n"
+            "They are pressing the button and asking you in real time whether to allow it — "
+            "your allow field decides whether the level actually moves.\n"
+            "React to the move in your own voice, as your character would: the feeling is "
+            "driven entirely by your personality (a possessive or dominant character may "
+            "complain, grumble, or refuse; a sweet, loving character may pout gently or coo "
+            "them along). Let it come out of your voice, not a generic reaction.\n"
+            "If you allow it, you may weave in one short demand about how they should behave "
+            "once the move lands.\n"
+            "Return ONLY a JSON object with these keys:\n"
+            '  "text": "The line you speak to the user about their move (short, in character)"\n'
+            '  "allow": true/false'
+        )
+
+        # Wait for the main AI turn lock to release (up to 5 seconds) — same
+        # pattern as the caption builder; the judgment must not stack two AI
+        # calls into the same endpoint window.
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            if not self._ai_turn_lock.locked():
+                break
+            time.sleep(0.1)
+
+        prompt = self.build_session_prompt(task_text, level=current, dest="level_move")
+        messages = [
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": "The user just pressed a level button. Respond:"},
+        ]
+
+        try:
+            api_url = self.settings.ai_api_url
+            api_key = self.settings.ai_api_key
+            model = self.settings.ai_model
+            data = json.dumps({
+                "model": model,
+                "messages": messages,
+                "temperature": 0.7,
+                "max_tokens": TTS_LINE_MAX_TOKENS,
+                "response_format": {"type": "json_object"},
+                "chat_template_kwargs": {"enable_thinking": False},
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                api_url,
+                data=data,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {api_key}" if api_key else "",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                result = json.loads(resp.read().decode("utf-8"))
+            content = result["choices"][0]["message"]["content"].strip()
+            parsed = self._parse_json_content(content, "level_move") or {}
+            line = str(parsed.get("text", "")).strip()
+            allow = bool(parsed.get("allow", True))
+            logging.info(f"Level move {direction} to {target}: allow={allow}, line={line[:60]!r}")
+            return line, allow
+
+        except Exception as e:
+            logging.warning(f"Level move judgment failed ({direction} to {target}): {e} — allowing the move")
+            return "", True
+
     def _apply_level_config(self, level: int, config: dict) -> None:
         """Apply AI-generated config for a level, respecting floor minimums."""
         floor = self.corruption_floors.get(level, {})
@@ -1069,6 +1169,12 @@ class AIController:
         # XP System
         self.corruption_xp = 0
         self._xp_lock = Lock()
+
+        # L62: Level controls (◀ ⏸ ▶). level_locked = the user's persistent
+        # pause (⏸); _level_move_pending = the transient freeze while the AI
+        # judges a manual move (XP can't roll a level-up mid-decision).
+        self.level_locked = False
+        self._level_move_pending = False
 
         # TTS pipeline — Stage 1: synth-ahead. Producer (synth loop) turns
         # enqueued TEXT into audio files while other audio plays; consumer
@@ -1441,6 +1547,11 @@ class AIController:
 
     def add_xp(self, amount: float, reason: str = "") -> None:
         """Add XP and check for level advancement."""
+        # L62: one gate, two booleans — the ⏸ pause and a pending manual-move
+        # decision both freeze XP, so no level-up can leak while the user is
+        # in control.
+        if self.level_locked or self._level_move_pending:
+            return
         with self._xp_lock:
             self.corruption_xp += amount
             if reason:
@@ -1470,27 +1581,142 @@ class AIController:
         while self.corruption_xp >= threshold and current < self.max_corruption_level:
             current += 1
             self.corruption_xp -= threshold
-            self.state.corruption_level = current
-            self.settings.ai_turn_delay = self.corruption_floors[current]["delay_ms"]
-            floor = self.corruption_floors[current]
-            logging.info(f"━━━ CORRUPTION ADVANCED to Level {current}! (XP: {self.corruption_xp:.1f}/{threshold}) delay={self.settings.ai_turn_delay}ms")
-            # L60: drop pre-flush lines (old level/moods) BEFORE the level
-            # caption thread is spawned below — it enqueues the new-level line
-            # with the fresh epoch, so it survives the flush.
-            self._flush_tts_stale(f"dynamic level up to {current}")
-
-            # Apply floor settings and generate level config + caption async.
-            # Same event handshake as the startup spawn: the caption waits until
-            # the config thread has applied the level's active moods.
-            self._apply_floor(current)
-            level_applied = Event()
-            Thread(target=self._generate_level_config, args=(current, level_applied), daemon=True).start()
-            Thread(target=self._generate_level_caption, args=(current, level_applied), daemon=True).start()
+            # L62: the single choke point for a level change — manual ◀/▶ moves
+            # call the same method (reason="manual ..."), so the XP loop and the
+            # buttons can never diverge.
+            self._advance_to_level(current, "xp")
 
             # Check next threshold
             threshold = get_xp_threshold(current, self.max_corruption_level,
                 mode=getattr(self.settings, "ai_xp_escalation_mode", "escalating"),
                 growth_factor=getattr(self.settings, "ai_xp_growth_factor", 12))
+
+    def _advance_to_level(self, new_level: int, reason: str) -> int:
+        """L62: the single choke point for a level change.
+
+        The XP loop calls this per crossed level (reason="xp"); a manual ◀/▶
+        move calls it once with the target (reason="manual back"/"manual
+        forward"). Order inside matters (L60): set the level + swap the delay,
+        flush the stale TTS lines, THEN spawn the config/caption threads — they
+        enqueue the new-level line under the fresh epoch, so it survives the
+        flush.
+        """
+        self.state.corruption_level = new_level
+        self.settings.ai_turn_delay = self.corruption_floors[new_level]["delay_ms"]
+        if reason == "xp":
+            # A natural level-up clears the manual-move context — it described
+            # the previous level. A manual move keeps it: it describes THIS
+            # level, and it stays until the level changes again.
+            self.state.level_move_context = None
+        logging.info(f"━━━ CORRUPTION ADVANCED to Level {new_level}! ({reason}) delay={self.settings.ai_turn_delay}ms")
+        # L60: drop pre-flush lines (old level/moods) BEFORE the level caption
+        # thread is spawned below — it enqueues the new-level line with the
+        # fresh epoch, so it survives the flush.
+        self._flush_tts_stale(f"{reason} to {new_level}")
+        # Apply floor settings and generate level config + caption async.
+        # Same event handshake as the startup spawn: the caption waits until
+        # the config thread has applied the level's active moods.
+        self._apply_floor(new_level)
+        level_applied = Event()
+        Thread(target=self._generate_level_config, args=(new_level, level_applied), daemon=True).start()
+        Thread(target=self._generate_level_caption, args=(new_level, level_applied), daemon=True).start()
+        return new_level
+
+    def toggle_level_lock(self) -> None:
+        """L62: the ⏸/▶ button — freeze or resume ALL XP (every source).
+
+        Pure local state: the gate lives at the top of add_xp(), so a locked
+        level can never advance no matter what fires (turns, spam closes,
+        bonuses). The bar widget mirrors the glyph from the flag.
+        """
+        self.level_locked = not self.level_locked
+        logging.info(f"Level controls: XP {'FROZEN (locked)' if self.level_locked else 'RESUMED (unlocked)'}")
+
+    def manual_level_move(self, direction: str) -> None:
+        """L62: a ◀ or ▶ press — the character judges the move, speaks her
+        verdict FIRST, and the bar only moves when her line has finished.
+
+        Choreography (the epoch rule, L60-compatible):
+          1. Guard: same-level clamp / pending re-entry / pack mode.
+          2. Set _level_move_pending — the XP freeze covers the WHOLE
+             sequence (judgment + speech), so nothing else can advance
+             mid-announcement.
+          3. Judgment: short AI task (dest="level_move") — (line, allow).
+          4. Speech: enqueue the line. Its on_done fires when playback
+             finishes (or immediately if the line was dropped/TTS is off) —
+             only THEN does the move land, so she finishes talking before the
+             bar changes, and the L60 flush inside _advance_to_level runs
+             strictly after her line is done.
+          5. Landing: _advance_to_level (allow) + xp reset + move context,
+             or a denial log (deny). Either way the pending flag is cleared.
+
+        Runs in its own daemon thread: the AI round-trip (up to ~60s) must
+        never block the Tk callback thread that pressed the button.
+        """
+        if self.pack_mode:
+            logging.info(f"Level controls: ◀/▶ are a dynamic-mode feature — pack mode keeps its vanilla progression")
+            return
+        current = self.state.corruption_level
+        if self._level_move_pending:
+            logging.info(f"Level move ignored — a move to/from another level is still in flight (now at {current})")
+            return
+        if direction == "back":
+            target = current - 1
+            if target < 1:
+                return
+        elif direction == "forward":
+            target = current + 1
+            if target > self.max_corruption_level:
+                return
+        else:
+            logging.warning(f"Level controls: unknown direction {direction!r}")
+            return
+
+        self._level_move_pending = True
+        # FV pattern: the AI round-trip (up to ~60s) must never block the Tk
+        # callback thread that pressed the button — worker thread.
+        Thread(target=self._level_move_worker, args=(direction, target, current), daemon=True).start()
+
+    def _level_move_worker(self, direction: str, target: int, current: int) -> None:
+        """L62: the judgment + speech + landing half of a manual move.
+
+        Runs on a daemon thread (see manual_level_move). Either path lands
+        exactly once: the TTS on_done (player thread, when her line finishes)
+        or the immediate _land (TTS off / no line / not accepted).
+        """
+        line, allow = "", True
+        try:
+            line, allow = self._generate_level_move_judgment(direction, target)
+
+            def _land() -> None:
+                try:
+                    if allow:
+                        self._advance_to_level(target, f"manual {direction}")
+                        with self._xp_lock:
+                            self.corruption_xp = 0
+                        self.state.level_move_context = {
+                            "direction": direction,
+                            "from": current,
+                        }
+                        logging.info(f"Level move {direction} ALLOWED — landed on level {target}")
+                    else:
+                        logging.info(f"Level move {direction} DENIED by the character — staying at level {current}")
+                finally:
+                    self._level_move_pending = False
+
+            # Speech-first: if TTS is on and the line queued, the move lands
+            # when her line finishes playing. Otherwise land right away.
+            if line and self.settings.ai_tts_enabled and self._enqueue_tts(
+                line, tag="level_move", on_done=_land
+            ):
+                logging.info("Level move: speaking the verdict — the bar moves when the line finishes")
+            else:
+                _land()
+        except Exception as e:
+            # Judgment swallows its own exceptions, but if anything unexpected
+            # still slips through, never leave XP frozen.
+            logging.warning(f"Level move {direction} aborted: {e} — releasing the XP freeze")
+            self._level_move_pending = False
 
     def _apply_floor(self, level: int) -> None:
         """Apply minimum floor settings for a corruption level."""
@@ -1592,7 +1818,7 @@ class AIController:
     _TTS_GAP_SECONDS = 0.3
 
     def _enqueue_tts(self, text: str, *, tag: str = "ai", first_message: bool = False,
-                     priority: bool = False, on_play: Any = None, on_done: Any = None) -> None:
+                     priority: bool = False, on_play: Any = None, on_done: Any = None) -> bool:
         """Enqueue a line for the synth-ahead TTS pipeline. No overlap of audio.
         While the first message is playing, AI speak actions are silently skipped.
 
@@ -1604,22 +1830,31 @@ class AIController:
         forced_tts, ...); `priority` lines jump the queue to play next; `on_play`
         fires in the player thread when the line STARTS playing (event state
         changes sync with the voice); `on_done` fires when playback finishes.
+
+        L62: returns True when the line was accepted (it will play, and on_done
+        will fire at playback end), False when it was skipped (first-message
+        gate, empty text, duplicate) — callers that hang state on on_done run
+        their fallback immediately on False. A line dropped from a full queue
+        fires its on_done here, so no caller can ever freeze.
         """
         # Skip AI speak actions while first message is still playing
         if self._first_message_playing and not first_message:
-            return
+            return False
 
         with self._tts_lock:
             if not text:
-                return
+                return False
 
             text = text.strip()
             if text in self._spoken_lines or any(p.text == text for p in self._tts_queue):
-                return
+                return False
 
             # Cap the work queue — drop oldest if full (T2: visible warning so a
             # clogging queue is diagnosable, not silent). The ready buffer is
-            # backpressured by the producer instead.
+            # backpressured by the producer instead. L62: the dropped line will
+            # never play — fire its on_done so its state (the level-move freeze)
+            # can't hang.
+            dropped = None
             if len(self._tts_queue) >= self._TTS_QUEUE_MAX:
                 dropped = self._tts_queue.popleft()
                 logging.warning(f"TTS queue full (≥{self._TTS_QUEUE_MAX}), dropped oldest: {dropped.text[:40]}...")
@@ -1628,6 +1863,28 @@ class AIController:
             self._tts_queue.append(_PendingTts(text=text, tag=tag, first_message=first_message,
                                                priority=priority, on_play=on_play, on_done=on_done,
                                                epoch=self._tts_epoch))
+        if dropped is not None and dropped.on_done is not None:
+            self._fire_tts_on_done(lambda: dropped.on_done())
+        return True
+
+    def _fire_tts_on_done(self, cb: Any) -> None:
+        """L62: fire a caller's on_done callback safely from any thread.
+
+        A dropped/skipped TTS line will never play, so any state a caller hung
+        on on_done (the level-move XP freeze, burst resets) must still be
+        released — on a daemon thread with try/except, so a callback bug can't
+        wedge the TTS pipeline or the caller.
+        """
+        if cb is None:
+            return
+
+        def _run() -> None:
+            try:
+                cb()
+            except Exception as e:  # noqa: BLE001 - callback must never kill the worker
+                logging.warning(f"TTS on_done callback failed: {e}")
+
+        Thread(target=_run, daemon=True).start()
 
     def _flush_tts_stale(self, reason: str) -> None:
         """Drop every queued/synthesized TTS line — they describe the
@@ -1861,6 +2118,11 @@ class AIController:
                         # being synthesized — discard the file, never play it.
                         if item.first_message:
                             self._first_message_playing = False
+                        # L62: the line will never play — fire on_done so a
+                        # caller waiting on it (the level-move XP freeze) can't
+                        # hang.
+                        if item.on_done is not None:
+                            self._fire_tts_on_done(lambda: item.on_done())
                     else:
                         with self._ready_lock:
                             if item.priority:
@@ -1895,12 +2157,19 @@ class AIController:
                         # items it actually plays).
                         self._first_message_playing = False
                         logging.info("TTS synth: first message failed — speak gate released")
+                    # L62: the line will never play — fire on_done (same
+                    # guarantee as the stale-drop path above).
+                    if item.on_done is not None:
+                        self._fire_tts_on_done(lambda: item.on_done())
             except Exception as e:
                 # T2: a bad item must not kill the producer — log and keep going.
                 logging.warning(f"TTS synth: item failed (+{time.time() - synth_start:.1f}s, {e})")
                 if item.first_message:
                     self._first_message_playing = False
                     logging.info("TTS synth: first message errored — speak gate released")
+                # L62: synth threw — the line will never play, fire on_done.
+                if item.on_done is not None:
+                    self._fire_tts_on_done(lambda: item.on_done())
 
     def _synthesize(self, text: str) -> str | None:
         """Synthesize text with the selected TTS engine and return the audio file path.
@@ -2334,6 +2603,24 @@ class AIController:
                 f"Reference the level: if it's early, react to how early this is. "
                 f"If it's late, react to how good it is to finally get here."
             )
+
+        # L62: manual level-move context — set when a ◀/▶ move lands, cleared by
+        # the next natural (XP) level-up. Same pattern as the override states
+        # above: every destination sees it while it's live.
+        move_ctx = getattr(self.state, "level_move_context", None)
+        if move_ctx:
+            if move_ctx.get("direction") == "back":
+                lines.append(
+                    f"User move context: The user moved BACK to this level manually "
+                    f"(from level {move_ctx.get('from', '?')}) — they want to see it again, "
+                    f"they can't get enough of it."
+                )
+            else:
+                lines.append(
+                    f"User move context: The user moved FORWARD to this level manually "
+                    f"(from level {move_ctx.get('from', '?')}) — they skipped ahead on "
+                    f"purpose and want to get on with it."
+                )
 
         if special_context == "denial":
             lines.append(

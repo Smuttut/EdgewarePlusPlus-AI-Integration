@@ -245,10 +245,6 @@ class AIControllerTab(ScrollFrame):
         tts_toggle = ConfigToggle(tts_row, "Enable TTS Voice", variable=vars.ai_tts_enabled)
         tts_toggle.grid(0, 0)
 
-        # Cum override buttons toggle
-        override_toggle = ConfigToggle(tts_row, "Show Cum Override Buttons", variable=vars.ai_cum_override_enabled)
-        override_toggle.grid(0, 1)
-
         # AI captions toggle
         captions_toggle = ConfigToggle(tts_row, "Enable AI Captions", variable=vars.ai_captions_enabled)
         captions_toggle.grid(0, 2)
@@ -1467,6 +1463,17 @@ class AIControllerTab(ScrollFrame):
         bar_row.pack()
         bar_toggle = ConfigToggle(bar_row, "Show Corruption Bar", variable=vars.ai_corruption_bar)
         bar_toggle.grid(0, 0)
+
+        # L62: level controls — the ◀ ⏸ ▶ buttons on the bar (manual level
+        # moves with the AI's consent, XP pause). Lives here with the bar,
+        # not in the TTS section — it's a bar feature.
+        level_controls_toggle = ConfigToggle(bar_row, "Show Level Controls (◀ ⏸ ▶)", variable=vars.ai_level_controls)
+        level_controls_toggle.grid(0, 1)
+
+        # Cum override buttons toggle (relocated from the TTS section — these
+        # are bar buttons too; the config item key is unchanged)
+        override_toggle = ConfigToggle(bar_row, "Show Cum Override Buttons", variable=vars.ai_cum_override_enabled)
+        override_toggle.grid(0, 2)
 
         # XP System Info
         xp_section = ConfigSection(self.viewPort, "XP System (Auto-Advance Corruption)",
