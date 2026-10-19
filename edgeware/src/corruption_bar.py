@@ -137,6 +137,14 @@ class CorruptionBar:
         )
         self.level_label.pack(side="left")
 
+        # L62: pack the level controls to the LEFT of the level label. Using
+        # `before=self.level_label` guarantees the ◀ ⏸ ▶ cluster stays at the
+        # left edge no matter how often the 500ms heartbeat forgets/re-packs
+        # them (a bare re-pack would append them to the right).
+        self.prev_btn.pack(side="left", before=self.level_label, padx=(0, 1))
+        self.pause_btn.pack(side="left", before=self.level_label, padx=1)
+        self.next_btn.pack(side="left", before=self.level_label, padx=(1, 8))
+
         # XP progress bar (Canvas for custom drawing)
         self.progress_canvas = Canvas(
             self.frame,
@@ -353,9 +361,9 @@ class CorruptionBar:
                 b.pack_forget()
             return
 
-        self.prev_btn.pack(side="left", padx=(0, 1))
-        self.pause_btn.pack(side="left", padx=1)
-        self.next_btn.pack(side="left", padx=(1, 8))
+        self.prev_btn.pack(side="left", before=self.level_label, padx=(0, 1))
+        self.pause_btn.pack(side="left", before=self.level_label, padx=1)
+        self.next_btn.pack(side="left", before=self.level_label, padx=(1, 8))
 
         ai = getattr(self.state, "ai_controller", None)
         pending = bool(getattr(ai, "_level_move_pending", False))

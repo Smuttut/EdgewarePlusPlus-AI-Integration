@@ -1707,7 +1707,7 @@ class AIController:
             # Speech-first: if TTS is on and the line queued, the move lands
             # when her line finishes playing. Otherwise land right away.
             if line and self.settings.ai_tts_enabled and self._enqueue_tts(
-                line, tag="level_move", on_done=_land
+                line, tag="level_move", priority=True, on_done=_land
             ):
                 logging.info("Level move: speaking the verdict — the bar moves when the line finishes")
             else:
