@@ -33,6 +33,7 @@ import tkinter.ttk as ttk
 
 from config.vars import Vars
 from config.window.widgets.layout import ConfigMessage, ConfigRow, ConfigScale, ConfigSection, ConfigToggle, set_enabled_when
+from config.window.utils import set_widget_states
 from config.window.widgets.scroll_frame import ScrollFrame
 from config.window.widgets.tooltip import CreateToolTip
 
@@ -1162,9 +1163,10 @@ class AIControllerTab(ScrollFrame):
         char_dropdown = OptionMenu(char_dropdown_frame, char_var, *card_names)
         char_dropdown.configure(width=25)
         char_dropdown.pack(side="left", padx=2)
-        # Not gated on ai_enabled: card choice + its description stay usable
-        # regardless of the AI controller toggle (preview stays read-only via
-        # its own state lock).
+        # L63: not gated on ai_enabled (never greys out with the AI toggle),
+        # but apply the theme's "on" styling one-shot so it matches the other
+        # widgets in the tab.
+        set_widget_states(True, [char_dropdown])
 
         # Sync dropdown back to vars
         def sync_char_card(*_: object) -> None:
@@ -1179,7 +1181,9 @@ class AIControllerTab(ScrollFrame):
         char_preview_text.configure(yscrollcommand=char_preview_vsb.set)
         char_preview_vsb.pack(side="right", fill="y")
         char_preview_text.pack(side="left", fill="both", expand=True)
-        # Not gated on ai_enabled — see char_dropdown above.
+        # L63: theme styling without the ai_enabled gate — matches the other
+        # text boxes (read-only is enforced separately by _set_char_preview).
+        set_widget_states(True, [char_preview_frame])
 
         def _set_char_preview(desc: str) -> None:
             char_preview_text.configure(state="normal")
@@ -1235,9 +1239,10 @@ class AIControllerTab(ScrollFrame):
         exp_dropdown = OptionMenu(exp_dropdown_frame, exp_var, *exp_names)
         exp_dropdown.configure(width=25)
         exp_dropdown.pack(side="left", padx=2)
-        # Not gated on ai_enabled: card choice + its description stay usable
-        # regardless of the AI controller toggle (preview stays read-only via
-        # its own state lock).
+        # L63: not gated on ai_enabled (never greys out with the AI toggle),
+        # but apply the theme's "on" styling one-shot so it matches the other
+        # widgets in the tab.
+        set_widget_states(True, [exp_dropdown])
 
         # Sync dropdown back to vars
         def sync_exp_card(*_: object) -> None:
@@ -1252,7 +1257,9 @@ class AIControllerTab(ScrollFrame):
         exp_preview_text.configure(yscrollcommand=exp_preview_vsb.set)
         exp_preview_vsb.pack(side="right", fill="y")
         exp_preview_text.pack(side="left", fill="both", expand=True)
-        # Not gated on ai_enabled — see exp_dropdown above.
+        # L63: theme styling without the ai_enabled gate — matches the other
+        # text boxes (read-only is enforced separately by _set_exp_preview).
+        set_widget_states(True, [exp_preview_frame])
 
         def _set_exp_preview(desc: str) -> None:
             exp_preview_text.configure(state="normal")
