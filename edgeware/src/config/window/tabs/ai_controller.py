@@ -1176,8 +1176,7 @@ class AIControllerTab(ScrollFrame):
         # Card preview — read-only scrollable text box, so long descriptions show in full
         char_preview_frame = Frame(char_section)
         char_preview_frame.pack(fill="x", pady=2)
-        char_preview_text = Text(char_preview_frame, height=6, width=60, wrap="word", relief="solid", borderwidth=1,
-                                 bg="white", disabledbackground="white")
+        char_preview_text = Text(char_preview_frame, height=6, width=60, wrap="word", relief="solid", borderwidth=1, bg="white")
         char_preview_vsb = ttk.Scrollbar(char_preview_frame, orient="vertical", command=char_preview_text.yview)
         char_preview_text.configure(yscrollcommand=char_preview_vsb.set)
         char_preview_vsb.pack(side="right", fill="y")
@@ -1191,12 +1190,12 @@ class AIControllerTab(ScrollFrame):
             char_preview_text.delete("1.0", "end")
             char_preview_text.insert("1.0", desc)
             char_preview_text.see("1.0")
-            char_preview_text.configure(state="disabled")
+            char_preview_text.configure(state="readonly")
 
         # Keep the preview read-only even when the AI-enabled toggle flips state to normal.
         # Traces fire newest-first, so re-lock on the next idle tick to beat set_enabled_when's state setter.
         def _keep_preview_readonly(*_: object) -> None:
-            char_preview_frame.winfo_toplevel().after(0, lambda: char_preview_text.configure(state="disabled"))
+            char_preview_frame.winfo_toplevel().after(0, lambda: char_preview_text.configure(state="readonly"))
         vars.ai_enabled.trace_add("write", _keep_preview_readonly)
 
         _set_char_preview(card_descriptions.get(char_var.get(), ""))
@@ -1253,8 +1252,7 @@ class AIControllerTab(ScrollFrame):
         # Card preview — read-only scrollable text box, so long descriptions show in full
         exp_preview_frame = Frame(exp_section)
         exp_preview_frame.pack(fill="x", pady=2)
-        exp_preview_text = Text(exp_preview_frame, height=6, width=60, wrap="word", relief="solid", borderwidth=1,
-                                bg="white", disabledbackground="white")
+        exp_preview_text = Text(exp_preview_frame, height=6, width=60, wrap="word", relief="solid", borderwidth=1, bg="white")
         exp_preview_vsb = ttk.Scrollbar(exp_preview_frame, orient="vertical", command=exp_preview_text.yview)
         exp_preview_text.configure(yscrollcommand=exp_preview_vsb.set)
         exp_preview_vsb.pack(side="right", fill="y")
@@ -1268,12 +1266,12 @@ class AIControllerTab(ScrollFrame):
             exp_preview_text.delete("1.0", "end")
             exp_preview_text.insert("1.0", desc)
             exp_preview_text.see("1.0")
-            exp_preview_text.configure(state="disabled")
+            exp_preview_text.configure(state="readonly")
 
         # Keep the preview read-only even when the AI-enabled toggle flips state to normal.
         # Traces fire newest-first, so re-lock on the next idle tick to beat set_enabled_when's state setter.
         def _keep_exp_preview_readonly(*_: object) -> None:
-            exp_preview_frame.winfo_toplevel().after(0, lambda: exp_preview_text.configure(state="disabled"))
+            exp_preview_frame.winfo_toplevel().after(0, lambda: exp_preview_text.configure(state="readonly"))
         vars.ai_enabled.trace_add("write", _keep_exp_preview_readonly)
 
         _set_exp_preview(exp_descriptions.get(exp_var.get(), ""))
