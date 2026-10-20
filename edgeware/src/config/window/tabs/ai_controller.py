@@ -37,7 +37,7 @@ from config.window.widgets.scroll_frame import ScrollFrame
 from config.window.widgets.tooltip import CreateToolTip
 
 
-INTRO_TEXT = "Let an AI control Edgeware++! Connect to any OpenAI-compatible API endpoint (Ollama, LM Studio, vLLM, etc.) and let the AI decide what popups to show, what moods to set, and how to control your experience~"
+INTRO_TEXT = "Let an AI control Edgeware++! Connect to any OpenAI-compatible API endpoint (llama.cpp, LM Studio, vLLM, etc.) and let the AI decide what popups to show, what moods to set, and how to control your experience~"
 
 
 class AIControllerTab(ScrollFrame):
@@ -60,9 +60,9 @@ class AIControllerTab(ScrollFrame):
             self.viewPort,
             "Corruption Floors",
             "When checked, the AI generates its own corruption floors — level pacing, media chances, "
-            "and per-level settings — all configurable in the AI Corruption tab. When unchecked, the "
-            "pack's own corruption.json drives the levels instead (requires Corruption Mode enabled in "
-            "the Corruption tab).",
+            "and per-level settings — all configurable in the AI Corruption tab.",
+            
+            
         )
         floors_section.pack()
 
@@ -100,10 +100,10 @@ class AIControllerTab(ScrollFrame):
         model_entry = Entry(model_frame, textvariable=vars.ai_model, width=30)
         model_entry.pack(side="left", padx=2)
         set_enabled_when(model_entry, enabled=(vars.ai_enabled, True))
-        ConfigMessage(connection_section, "(e.g. qwen3-8b, llama3, mistral)").pack()
+        ConfigMessage(connection_section, "(e.g. Gemma-4-12b, Gemma-4-26b, Gemma-4-31b)").pack()
 
         # Behavior settings
-        behavior_section = ConfigSection(self.viewPort, "Behavior", "Tune how the AI behaves.")
+        behavior_section = ConfigSection(self.viewPort, "Behavior", "Typical LLM Temperature setting.")
         behavior_section.pack()
 
         # Temperature
@@ -159,10 +159,10 @@ class AIControllerTab(ScrollFrame):
         cap_row.pack()
         cap_toggle = ConfigToggle(cap_row, "Resolution cap (1600px)", variable=vars.ai_vision_cap)
         cap_toggle.grid(0, 0)
-        ConfigMessage(vision_section, "(on = downscale to 1600px longest side + q80 JPEG; off = original file bytes in their original format — local LLMs don't care about bandwidth)").pack()
+        ConfigMessage(vision_section, "(on = downscale to 1600px longest side + q80 JPEG; off = original file bytes in their original format.)").pack()
 
         # Forced View section
-        fv_section = ConfigSection(self.viewPort, "Forced View", "The AI picks a random image from the active mood, analyzes it with vision, and spawns an oversized popup (40-70% screen) with no close button. It speaks a teasing TTS line about the image. The popup auto-destroys after a set duration. Forces the user to admire a specific image~")
+        fv_section = ConfigSection(self.viewPort, "Forced View", "The AI picks a random image from the active mood, analyzes it with vision, and spawns an oversized popup with no close button. It speaks a teasing TTS line about the image. The popup auto-destroys after a set duration.")
         fv_section.pack()
 
         fv_row = ConfigRow(fv_section)
@@ -283,7 +283,7 @@ class AIControllerTab(ScrollFrame):
         tts_vol_frame = Frame(tts_section)
         tts_vol_frame.pack(fill="x", padx=(10, 0), pady=(4, 0))
         Label(tts_vol_frame, text="── TTS Playback ──", font=("", -1, "bold")).pack(anchor="w", pady=2)
-        tts_volume = ConfigScale(tts_vol_frame, "TTS Volume (% — both engines, above 100% amplifies)", variable=vars.ai_tts_volume, from_=0, to=200, enabled=(vars.ai_tts_enabled, True))
+        tts_volume = ConfigScale(tts_vol_frame, "TTS Volume (%)", variable=vars.ai_tts_volume, from_=0, to=200, enabled=(vars.ai_tts_enabled, True))
         tts_volume.pack()
 
         # ── EDGE TTS sub-section ──
@@ -739,7 +739,7 @@ class AIControllerTab(ScrollFrame):
         pocket_file_entry = Entry(pocket_file_frame, textvariable=vars.ai_pocket_tts_voice_file, width=40)
         pocket_file_entry.pack(side="left", padx=2)
         set_enabled_when(pocket_file_entry, enabled=[(vars.ai_tts_enabled, True), (vars.ai_pocket_tts_enabled, True)])
-        ConfigMessage(pocket_frame, "(path to a .wav/.mp3 voice sample)").pack()
+        ConfigMessage(pocket_frame, "(path to a .wav voice sample)").pack()
 
         # ── audio.cpp sub-section (remote audiocpp_server, user-hosted) ──
         import tempfile
@@ -751,7 +751,7 @@ class AIControllerTab(ScrollFrame):
         ac_frame = Frame(tts_section)
         ac_frame.pack(fill="x", padx=(10, 0), pady=(4, 0))
         Label(ac_frame, text="── audio.cpp (Remote Server) ──", font=("", -1, "bold")).pack(anchor="w", pady=2)
-        ConfigMessage(ac_frame, "Talks to an audiocpp_server you host yourself (audio.cpp, OpenAI-compatible API). The model and voice lists come live from the server, so their ids must match your server.json.").pack()
+        ConfigMessage(ac_frame, "Talks to an audiocpp_server you host yourself (audio.cpp, OpenAI-compatible API). Notice the port, don't use the same as LLM. use --port in audio.cpp start arguments.").pack()
 
         # Server URL
         ac_url_frame = Frame(ac_frame)
@@ -931,7 +931,7 @@ class AIControllerTab(ScrollFrame):
         ac_control_row(ac_controls_frame, vars.ai_audiocpp_speed_enabled, vars.ai_audiocpp_speed, 8, "Speed ×")
         ac_control_row(ac_controls_frame, vars.ai_audiocpp_temperature_enabled, vars.ai_audiocpp_temperature, 8, "Temp")
         ac_control_row(ac_controls_frame, vars.ai_audiocpp_instruction_enabled, vars.ai_audiocpp_instruction, 34, "Instruction")
-        ConfigMessage(ac_frame, "Speed: 1.0 = natural rate, below 1.0 slower, 2.0 double. Temp: lower = steadier, higher = weirder (BreezeTTS ships 0.9). Instruction: steers tone & pacing, e.g. 'natural conversational tone, steady pace, do not sing'. 'Load model defaults' fills these from the live server and auto-disables any the model doesn't support. Unchecked = never sent to the server.").pack()
+        ConfigMessage(ac_frame, "Speed: 1.0 = natural rate, below 1.0 slower, 2.0 double. Temp: lower = steadier, higher = weirder. Instruction: steers tone & pacing, e.g. 'natural conversational tone, steady pace, do not sing'. 'Load model defaults' fills these from the live server and auto-disables any the model doesn't support. Unchecked = never sent to the server.").pack()
 
         def ac_load_model_defaults() -> None:
             base = ac_acquired_base()
@@ -1130,10 +1130,10 @@ class AIControllerTab(ScrollFrame):
         tts_cleanup_entry = Entry(tts_cleanup_frame, textvariable=vars.ai_tts_cleanup_symbols, width=24)
         tts_cleanup_entry.pack(side="left", padx=2)
         set_enabled_when(tts_cleanup_entry, enabled=(vars.ai_tts_enabled, True))
-        ConfigMessage(tts_section, "(default: ~) Comma-separated symbols to replace with a pause before TTS. Blank = no cleanup. e.g. ~,*").pack()
+        ConfigMessage(tts_section, "Comma-separated symbols to replace with a pause before TTS. Some TTS (Edge tts esp..) say symbols like * out loud like Asterix. e.g. ~,*").pack()
 
         # Character Personality section
-        char_section = ConfigSection(self.viewPort, "Character Personality", "Choose a character card to shape the AI's personality and tone. Character cards are SillyTavern-compatible (PNG or JSON). Cards are loaded from the characters directory: edgeware/data/characters")
+        char_section = ConfigSection(self.viewPort, "Character Personality", "Choose a character card to shape the AI's personality and tone. Character cards are SillyTavern-compatible (PNG or JSON). Use one of the 3 included cards as a template to make your own. Cards are loaded from the characters directory: edgeware/data/characters ")
         char_section.pack()
 
         # Character card selector
@@ -1162,7 +1162,9 @@ class AIControllerTab(ScrollFrame):
         char_dropdown = OptionMenu(char_dropdown_frame, char_var, *card_names)
         char_dropdown.configure(width=25)
         char_dropdown.pack(side="left", padx=2)
-        set_enabled_when(char_dropdown, enabled=(vars.ai_enabled, True))
+        # Not gated on ai_enabled: card choice + its description stay usable
+        # regardless of the AI controller toggle (preview stays read-only via
+        # its own state lock).
 
         # Sync dropdown back to vars
         def sync_char_card(*_: object) -> None:
@@ -1177,7 +1179,7 @@ class AIControllerTab(ScrollFrame):
         char_preview_text.configure(yscrollcommand=char_preview_vsb.set)
         char_preview_vsb.pack(side="right", fill="y")
         char_preview_text.pack(side="left", fill="both", expand=True)
-        set_enabled_when(char_preview_frame, enabled=(vars.ai_enabled, True))
+        # Not gated on ai_enabled — see char_dropdown above.
 
         def _set_char_preview(desc: str) -> None:
             char_preview_text.configure(state="normal")
@@ -1201,7 +1203,7 @@ class AIControllerTab(ScrollFrame):
         char_var.trace_add("write", update_char_preview)
 
         # Experience Card section — shapes HOW the session plays out (voice, tier arc, task wording)
-        exp_section = ConfigSection(self.viewPort, "Experience Card", "Choose an experience card to shape HOW the session plays out: the narrator's voice, the tier arc, and the wording of every AI line. Cards are JSON files in edgeware/data/experiences — add your own and pick it here.")
+        exp_section = ConfigSection(self.viewPort, "Experience Card", "Choose an experience card to shape HOW the session plays out: Configure almost every prompt sent to the AI, change perspectives, use multiple characters, focus on specific fetishes, make your dreams cum true. Experience cards are JSON files in edgeware/data/experiences — add your own and pick it here.")
         exp_section.pack()
 
         # Experience card selector (same pattern as the character card above)
@@ -1233,7 +1235,9 @@ class AIControllerTab(ScrollFrame):
         exp_dropdown = OptionMenu(exp_dropdown_frame, exp_var, *exp_names)
         exp_dropdown.configure(width=25)
         exp_dropdown.pack(side="left", padx=2)
-        set_enabled_when(exp_dropdown, enabled=(vars.ai_enabled, True))
+        # Not gated on ai_enabled: card choice + its description stay usable
+        # regardless of the AI controller toggle (preview stays read-only via
+        # its own state lock).
 
         # Sync dropdown back to vars
         def sync_exp_card(*_: object) -> None:
@@ -1248,7 +1252,7 @@ class AIControllerTab(ScrollFrame):
         exp_preview_text.configure(yscrollcommand=exp_preview_vsb.set)
         exp_preview_vsb.pack(side="right", fill="y")
         exp_preview_text.pack(side="left", fill="both", expand=True)
-        set_enabled_when(exp_preview_frame, enabled=(vars.ai_enabled, True))
+        # Not gated on ai_enabled — see exp_dropdown above.
 
         def _set_exp_preview(desc: str) -> None:
             exp_preview_text.configure(state="normal")
@@ -1272,12 +1276,12 @@ class AIControllerTab(ScrollFrame):
         exp_var.trace_add("write", update_exp_preview)
 
         # Custom Prompt Injection (free-form text, injected into every AI prompt)
-        inject_section = ConfigSection(self.viewPort, "Custom Prompt Injection", "Free-form text injected verbatim into every AI prompt. Use it for anything — describe yourself (name, personality, preferences) or shape how you want the session to go. Leave blank if you don't need it.")
+        inject_section = ConfigSection(self.viewPort, "Custom Prompt Injection", "Free-form text injected verbatim into every AI prompt. Use it for anything — describe yourself (The user is...) or shape how you want the session to go. Use the \"Add injection tab\" button below to add as many injections as you want into specific prompts.")
         inject_section.pack()
 
         user_desc_frame = Frame(inject_section)
         user_desc_frame.pack(fill="x", pady=2)
-        Label(user_desc_frame, text="Custom prompt injection (optional):").pack(side="left", padx=2)
+        Label(user_desc_frame, text="Custom prompt injection (Global):").pack(side="left", padx=2)
         user_desc_text = Text(user_desc_frame, height=3, width=40)
         user_desc_text.pack(side="left", padx=2, fill="both", expand=True)
         user_desc_text.insert("1.0", vars.ai_user_description.get())
@@ -1404,7 +1408,7 @@ class AIControllerTab(ScrollFrame):
         refresh_inj_tabs()
 
         # User Descriptors section (for TTS personalization)
-        desc_section = ConfigSection(self.viewPort, "TTS Personalization", "Physical descriptors and nicknames. Pick a value for each part — 'none' if you don't have one. The AI is told exactly what the user has, so it always uses the right body parts.")
+        desc_section = ConfigSection(self.viewPort, "TTS Personalization", "Physical descriptors and nicknames. Pick a value for each part — 'none' if you don't have one. Combine with prompt injection above for full control. Nicknames only have a 33% chance to be sent, for tts variation reasons. ")
         desc_section.pack()
 
         # Descriptor dropdowns
@@ -1456,7 +1460,7 @@ class AIControllerTab(ScrollFrame):
         nick_text.bind("<KeyRelease>", lambda _: sync_nicknames())
 
         # Corruption Bar section
-        bar_section = ConfigSection(self.viewPort, "Corruption Bar (Visual Feedback)", "A floating, borderless bar at the top-center showing corruption level, XP progress, and color gradient.")
+        bar_section = ConfigSection(self.viewPort, "Corruption Bar (Visual Feedback)", "A floating, borderless bar at the top-center showing corruption level and XP progress.")
         bar_section.pack()
 
         bar_row = ConfigRow(bar_section)
@@ -1477,14 +1481,12 @@ class AIControllerTab(ScrollFrame):
 
         # XP System Info
         xp_section = ConfigSection(self.viewPort, "XP System (Auto-Advance Corruption)",
-            "XP accumulates from time and user actions, spam close like a naughty gooner and you will get some xp and maybe... you will get punished for your behavior.\n\n"
-            "Corruption floors are generated dynamically at startup based on mood count, pre-analysis, and user config.\n\n"
-            "Min/max levels, delays, and popup rates are all configurable.")
+            "XP accumulates from time and user actions, spam close like a naughty gooner and you will get some xp and maybe... be punished for your behavior.")
         xp_section.pack()
 
         # Corruption levels reference
         levels_ref = ConfigSection(self.viewPort, "Corruption Levels",
-            "With dynamic floors, levels scale based on your mood count.\n\n"
+            "With dynamic floors, amount of levels scale based on your mood count.\n\n"
             "Early levels start gentle (low popup rates, long delays).\n"
             "Later levels ramp up videos/audio.")
         levels_ref.pack()
