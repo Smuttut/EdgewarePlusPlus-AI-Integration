@@ -1176,7 +1176,8 @@ class AIControllerTab(ScrollFrame):
         # Card preview — read-only scrollable text box, so long descriptions show in full
         char_preview_frame = Frame(char_section)
         char_preview_frame.pack(fill="x", pady=2)
-        char_preview_text = Text(char_preview_frame, height=6, width=60, wrap="word", relief="solid", borderwidth=1)
+        char_preview_text = Text(char_preview_frame, height=6, width=60, wrap="word", relief="solid", borderwidth=1,
+                                 bg="white", disabledbackground="white")
         char_preview_vsb = ttk.Scrollbar(char_preview_frame, orient="vertical", command=char_preview_text.yview)
         char_preview_text.configure(yscrollcommand=char_preview_vsb.set)
         char_preview_vsb.pack(side="right", fill="y")
@@ -1252,7 +1253,8 @@ class AIControllerTab(ScrollFrame):
         # Card preview — read-only scrollable text box, so long descriptions show in full
         exp_preview_frame = Frame(exp_section)
         exp_preview_frame.pack(fill="x", pady=2)
-        exp_preview_text = Text(exp_preview_frame, height=6, width=60, wrap="word", relief="solid", borderwidth=1)
+        exp_preview_text = Text(exp_preview_frame, height=6, width=60, wrap="word", relief="solid", borderwidth=1,
+                                bg="white", disabledbackground="white")
         exp_preview_vsb = ttk.Scrollbar(exp_preview_frame, orient="vertical", command=exp_preview_text.yview)
         exp_preview_text.configure(yscrollcommand=exp_preview_vsb.set)
         exp_preview_vsb.pack(side="right", fill="y")
