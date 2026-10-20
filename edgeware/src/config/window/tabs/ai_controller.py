@@ -1182,20 +1182,32 @@ class AIControllerTab(ScrollFrame):
         char_preview_vsb.pack(side="right", fill="y")
         char_preview_text.pack(side="left", fill="both", expand=True)
         # L63: theme styling without the ai_enabled gate — matches the other
-        # text boxes (read-only is enforced separately by _set_char_preview).
+        # text boxes.
         set_widget_states(True, [char_preview_frame])
+        # L63: the box stays state="normal" so it always draws the white/theme bg —
+        # a disabled tk::Text renders Tk's system grey (ignoring -background) on
+        # this build. Read-only is enforced with bindings, not state.
+        def _preview_key(event):
+            # Allow cursor movement + Ctrl+C copy of a selection; swallow the rest.
+            if event.keysym in ("Up", "Down", "Left", "Right", "Home", "End", "Prior", "Next"):
+                return None
+            if (event.state & 4) and event.keysym == "c":
+                return None
+            return "break"
+
+        char_preview_text.bind("<Key>", _preview_key)
+        char_preview_text.bind("<Button-3>", lambda e: "break")
 
         def _set_char_preview(desc: str) -> None:
-            char_preview_text.configure(state="normal")
             char_preview_text.delete("1.0", "end")
             char_preview_text.insert("1.0", desc)
             char_preview_text.see("1.0")
-            char_preview_text.configure(state="readonly")
 
-        # Keep the preview read-only even when the AI-enabled toggle flips state to normal.
-        # Traces fire newest-first, so re-lock on the next idle tick to beat set_enabled_when's state setter.
+        # Defensive: if anything ever flips the preview to state="disabled" it
+        # would render system grey — re-assert state="normal" (white bg) on the
+        # next idle tick after an AI-enabled toggle.
         def _keep_preview_readonly(*_: object) -> None:
-            char_preview_frame.winfo_toplevel().after(0, lambda: char_preview_text.configure(state="readonly"))
+            char_preview_frame.winfo_toplevel().after(0, lambda: char_preview_text.configure(state="normal"))
         vars.ai_enabled.trace_add("write", _keep_preview_readonly)
 
         _set_char_preview(card_descriptions.get(char_var.get(), ""))
@@ -1258,20 +1270,23 @@ class AIControllerTab(ScrollFrame):
         exp_preview_vsb.pack(side="right", fill="y")
         exp_preview_text.pack(side="left", fill="both", expand=True)
         # L63: theme styling without the ai_enabled gate — matches the other
-        # text boxes (read-only is enforced separately by _set_exp_preview).
+        # text boxes.
         set_widget_states(True, [exp_preview_frame])
+        # L63: read-only via bindings (see _preview_key above) so the box stays
+        # state="normal" and draws the white/theme bg.
+        exp_preview_text.bind("<Key>", _preview_key)
+        exp_preview_text.bind("<Button-3>", lambda e: "break")
 
         def _set_exp_preview(desc: str) -> None:
-            exp_preview_text.configure(state="normal")
             exp_preview_text.delete("1.0", "end")
             exp_preview_text.insert("1.0", desc)
             exp_preview_text.see("1.0")
-            exp_preview_text.configure(state="readonly")
 
-        # Keep the preview read-only even when the AI-enabled toggle flips state to normal.
-        # Traces fire newest-first, so re-lock on the next idle tick to beat set_enabled_when's state setter.
+        # Defensive: if anything ever flips the preview to state="disabled" it
+        # would render system grey — re-assert state="normal" (white bg) on the
+        # next idle tick after an AI-enabled toggle.
         def _keep_exp_preview_readonly(*_: object) -> None:
-            exp_preview_frame.winfo_toplevel().after(0, lambda: exp_preview_text.configure(state="readonly"))
+            exp_preview_frame.winfo_toplevel().after(0, lambda: exp_preview_text.configure(state="normal"))
         vars.ai_enabled.trace_add("write", _keep_exp_preview_readonly)
 
         _set_exp_preview(exp_descriptions.get(exp_var.get(), ""))
