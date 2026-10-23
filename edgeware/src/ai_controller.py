@@ -298,7 +298,7 @@ def get_xp_threshold(level: int, max_level: int, mode: str = "escalating", growt
     return max(int(threshold), 10)
 
 # XP Sources per turn
-XP_LEAVE_BE_BONUS = 2
+XP_LEAVE_BE_BONUS = 0.5
 XP_IDLE_BONUS = 2
 XP_MOOD_CHANGE = 1
 
@@ -329,6 +329,7 @@ class BehaviorStats:
     """Tracks user interaction patterns for corruption influence."""
     popups_closed: int = 0
     popups_left_open: int = 0  # popups that were left for 30+ seconds
+    leave_streak: int = 0  # L66: ignored popups since the last USER close (drip gate; resets on any user close)
     idle_seconds: int = 0
     close_times: list[float] = field(default_factory=list)  # timestamps of recent closes
     last_active: float = field(default_factory=time.time)  # last user close (idle clock)
@@ -348,8 +349,8 @@ class BehaviorStats:
 
     @property
     def is_leaving_be(self) -> bool:
-        """True if user has left 5+ popups open (not closed them)."""
-        return self.popups_left_open >= 5
+        """True if user has left 5+ popups open since their last close (L66: streak, not cumulative)."""
+        return self.leave_streak >= 5
 
 
 VISION_PRE_ANALYSIS_PROMPT = """Analyze this image and rate its sexual explicitness on a 1-20 scale. Judge by what is shown, not by pose energy:
@@ -703,15 +704,27 @@ class AIController:
         # slow down at each level, as long as it stays inside the band.
         dmin_ms = getattr(self.settings, "ai_corruption_delay_min_ms", 750)
         lvl_cap = floor.get("delay_ms", getattr(self.settings, "ai_corruption_delay_start_ms", 8000))
+        # L66: per-key caps from the user's AI Corruption tab — the bands line
+        # and JSON contract must show the REAL ceiling, not a hardcoded 100.
+        pop_cap = getattr(self.settings, "ai_corruption_popup_end", 100)
+        vid_cap = getattr(self.settings, "ai_corruption_vid_end", 80)
+        aud_cap = getattr(self.settings, "ai_corruption_audio_end", 100)
+        vol_cap = getattr(self.settings, "ai_corruption_volume_end", 100)
+        notif_cap = getattr(self.settings, "ai_corruption_notification_cap", 50)
+        mov_cap = getattr(self.settings, "ai_corruption_moving_cap", 10)
+        pr_cap = getattr(self.settings, "ai_corruption_prompt_end", 3)
+        sub_cap = getattr(self.settings, "ai_corruption_subliminal_end", 0)
         task_text = (
             f"## Task\n"
             f"The user just reached corruption level {level}/{self.max_corruption_level}. Generate that level's settings.\n\n"
             f"User behavior: close_rate={close_rate}, spam_closing={is_spam}, leaving_popups={is_leaving}, idle={idle_secs}s\n\n"
             f"Mood intensity rankings (lowest to highest):\n{mood_summary}\n"
-            f"Floor minimums for level {level}: popupMod≥{floor.get('popupMod', 0)}, "
-            f"vidMod≥{floor.get('vidMod', 0)}, audioMod≥{floor.get('audioMod', 0)}, "
-            f"promptMod≥{floor.get('promptMod', 0)}, capPopChance≥{floor.get('capPopChance', 0)}, "
-            f"delay {dmin_ms}-{lvl_cap}ms (turn delay band for this level)\n"
+            f"Level {level} bands (pick each value inside its band — floor is the minimum you may not go under, cap is the ceiling):\n"
+            f"popupMod {floor.get('popupMod', 0)}-{pop_cap}, vidMod {floor.get('vidMod', 0)}-{vid_cap}, "
+            f"audioMod {floor.get('audioMod', 0)}-{aud_cap}, promptMod {floor.get('promptMod', 0)}-{pr_cap}, "
+            f"capPopChance {floor.get('capPopChance', 0)}-{sub_cap}, notificationChance {floor.get('notificationChance', 0)}-{notif_cap}, "
+            f"movingChance {floor.get('movingChance', 0)}-{mov_cap}, videoVolume {floor.get('videoVolume', 40)}-{vol_cap}, "
+            f"audioVolume {floor.get('audioVolume', 40)}-{vol_cap}, delay_ms {dmin_ms}-{lvl_cap} (turn delay band — the decay curve narrows it each level)\n"
             f"Active moods for this level: {floor.get('active_moods', [])}{special_context}\n\n"
             "Theme skins for the UI (the theme field sets the skin applied at level-up - pick ONE):\n"
             "- Original: normal grey buttons and captions\n"
@@ -722,20 +735,20 @@ class AIController:
             "- Bimbo: pink backgrounds with a different shade of pink text (obviously bimbos)\n"
             "Choose the skin that best fits this level's active mood - let the mood's vibe drive the pick; when none fit, return Original.\n\n"
             "You control the user's experience through these settings — pick each one to shape the intensity, pace, and vibe of THIS level in your own voice. "
-            "Weigh how deep into the corruption they are, how they've been reacting (close_rate = share of popups they actually dismissed; spam_closing = rapid-fire clicking; leaving_popups = ignoring everything on screen; idle = seconds since their last close), and how hard you want to push them right now. "
+            "Weigh how deep into the corruption they are, how they've been reacting (close_rate = share of popups they actually dismissed; spam_closing = rapid-fire clicking; leaving_popups = 5+ popups left alone since their last close; idle = seconds since their last close), and how hard you want to push them right now. "
             "A slow build is as much your call as a full rush — not everything needs to be maxed.\n"
             "Return ONLY a JSON object with these keys:\n"
-            '  "popupMod": 0-100 (image popup chance)\n'
-            '  "vidMod": 0-100 (video popup chance)\n'
-            '  "audioMod": 0-100 (audio play chance)\n'
+            f'  "popupMod": 0-{pop_cap} (image popup chance)\n'
+            f'  "vidMod": 0-{vid_cap} (video popup chance)\n'
+            f'  "audioMod": 0-{aud_cap} (audio play chance)\n'
             f'  "promptMod": 0-{self.settings.ai_corruption_prompt_end} (prompt popup chance, percent)\n'
             f'  "capPopChance": 0-{self.settings.ai_corruption_subliminal_end} (subliminal popup chance, percent)\n'
             '  "denialChance": 0-100\n'
             '  "hypnoChance": 0-100\n'
-            '  "notificationChance": 0-100 (chance a system-notification popup fires this level)\n'
+            f'  "notificationChance": 0-{notif_cap} (chance a system-notification popup fires this level)\n'
             f'  "movingChance": 0-{self.settings.ai_corruption_moving_cap} (popup moving chance, percent)\n'
-            '  "videoVolume": 0-100 (playback loudness of spawned video, 0=silent, 100=full — you can ramp these)\n'
-            '  "audioVolume": 0-100 (playback loudness of spawned audio, 0=silent, 100=full)\n'
+            f'  "videoVolume": 0-{vol_cap} (playback loudness of spawned video, 0=silent, 100=full — you can ramp these)\n'
+            f'  "audioVolume": 0-{vol_cap} (playback loudness of spawned audio, 0=silent, 100=full)\n'
             f'  "delay_ms": {dmin_ms}-{lvl_cap} (turn delay in ms — lower = faster and more frantic, higher = slower and more savoring)\n'
             '  "buttonless": true/false (remove close buttons so popups can\'t be dismissed — hold for when you want no mercy)\n'
             '  "timeoutPopups": true/false (auto-fade popups after a few seconds so the screen doesn\'t lag — reach for it when popups pile up)\n'
@@ -1053,10 +1066,17 @@ class AIController:
             config["denialChance"] = min(config.get("denialChance", 0), 0)
             config["hypnoChance"] = min(config.get("hypnoChance", 5), 5)
 
-        # Popup/video/audio mods — must meet floor minimums
-        self.settings.image_chance = max(config.get("popupMod", 0), floor.get("popupMod", 0))
-        self.settings.video_chance = max(config.get("vidMod", 0), floor.get("vidMod", 0))
-        self.settings.audio_chance = max(config.get("audioMod", 0), floor.get("audioMod", 0))
+        # Popup/video/audio mods — must meet floor minimums AND stay under the
+        # user's AI Corruption tab end values (L66: their caps were prompt-only
+        # before, now enforced here too).
+        pop_cap = getattr(self.settings, "ai_corruption_popup_end", 100)
+        vid_cap = getattr(self.settings, "ai_corruption_vid_end", 80)
+        aud_cap = getattr(self.settings, "ai_corruption_audio_end", 100)
+        vol_cap = getattr(self.settings, "ai_corruption_volume_end", 100)
+        notif_cap = getattr(self.settings, "ai_corruption_notification_cap", 50)
+        self.settings.image_chance = min(max(config.get("popupMod", 0), floor.get("popupMod", 0)), pop_cap)
+        self.settings.video_chance = min(max(config.get("vidMod", 0), floor.get("vidMod", 0)), vid_cap)
+        self.settings.audio_chance = min(max(config.get("audioMod", 0), floor.get("audioMod", 0)), aud_cap)
         self.settings.prompt_chance = min(max(config.get("promptMod", floor.get("promptMod", 0)), floor.get("promptMod", 0)), self.settings.ai_corruption_prompt_end)
         self.settings.subliminal_chance = min(max(config.get("capPopChance", floor.get("capPopChance", 0)), floor.get("capPopChance", 0)), self.settings.ai_corruption_subliminal_end)
         # Denial/hypno are EXACT per-level values keyed on special_type, not "AI can exceed"
@@ -1072,10 +1092,10 @@ class AIController:
         else:  # normal
             self.settings.denial_chance = 0
             self.settings.hypno_chance = max(config.get("hypnoChance", 0), floor.get("hypnoChance", 0))
-        self.settings.notification_chance = max(config.get("notificationChance", 0), floor.get("notificationChance", 0))
+        self.settings.notification_chance = min(max(config.get("notificationChance", 0), floor.get("notificationChance", 0)), notif_cap)
         self.settings.moving_chance = min(max(config.get("movingChance", 0), floor.get("movingChance", 0)), self.settings.ai_corruption_moving_cap)
-        self.settings.video_volume = max(config.get("videoVolume", 40), floor.get("videoVolume", 40))
-        self.settings.audio_volume = max(config.get("audioVolume", 40), floor.get("audioVolume", 40))
+        self.settings.video_volume = min(max(config.get("videoVolume", 40), floor.get("videoVolume", 40)), vol_cap)
+        self.settings.audio_volume = min(max(config.get("audioVolume", 40), floor.get("audioVolume", 40)), vol_cap)
 
         # Delay
         # The AI may pick any delay in [user's DelayMinMs, this level's Delay
@@ -1567,8 +1587,11 @@ class AIController:
                 cutoff = now - 30
                 self.behavior.close_times = [t for t in self.behavior.close_times if t > cutoff]
                 self.behavior.last_active = now
+                self.behavior.leave_streak = 0  # L66: a single user close stops the leave-be drip
             if left_open:
                 self.behavior.popups_left_open += 1
+                if not count_spam:
+                    self.behavior.leave_streak += 1  # L66: only TRULY-ignored popups (auto-closed, user never touched) extend the drip; a user close resets instead
 
     # ---- XP System ----
 
