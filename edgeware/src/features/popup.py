@@ -51,6 +51,7 @@ class Popup(Toplevel):
         self.pack = pack
         self.state = state
         self.on_close = on_close
+        self.created_at = time.time()  # L65: left-open tracking for behavior stats
 
         # Track spawn for AI behavior stats
         if state.ai_controller:
@@ -268,7 +269,7 @@ class Popup(Toplevel):
                     self.opacity -= 0.01
                     self.attributes("-alpha", self.opacity)
                     time.sleep(0.035)
-                self.close()
+                self.close(auto=True)
             except TclError:
                 pass  # Exception thrown when manually closed during fade out
 
@@ -279,7 +280,7 @@ class Popup(Toplevel):
 
     def try_pump_scare(self) -> None:
         if self.state.pump_scare:
-            self.after(2500, self.close)
+            self.after(2500, lambda: self.close(auto=True))
 
     def try_web_open(self) -> None:
         if self.settings.web_on_popup_close and roll((100 - self.settings.web_chance) / 2):
@@ -293,9 +294,6 @@ class Popup(Toplevel):
     def click(self) -> None:
         if self.settings.clickthrough_enabled:
             return  # Can't close while clickthrough is active
-        # Don't count timeout/autofade closures as spam closes
-        if self.state.ai_controller and not self.settings.timeout_enabled:
-            self.state.ai_controller.behavior.close_times.append(time.time())
         self.clicks_to_close -= 1
         if self.clicks_to_close <= 0:
             if self.state.alt_held:
@@ -312,13 +310,17 @@ class Popup(Toplevel):
         notifier = DesktopNotifierSync(app_name="Edgeware++", app_icon=Icon(self.pack.icon))
         notifier.send(title=self.pack.info.name, message=f"{filename} has been successfully sent to blacklist")
 
-    def close(self, silent: bool = False) -> None:
+    def close(self, silent: bool = False, auto: bool = False) -> None:
         self.state.popup_number -= 1
         self.state.popups.remove(self)
         self.try_web_open()
-        # Track close behavior for AI (skip if silent, e.g. burst-end close)
+        # Track close behavior for AI (skip if silent, e.g. burst-end close).
+        # auto=True: timer/autofade/pump-scare close — still counts as
+        # dismissed (close_rate) but never toward the spam timer or idle clock.
         if not silent and self.state.ai_controller:
-            self.state.ai_controller.record_popup_close()
+            self.state.ai_controller.record_popup_close(
+                count_spam=not auto,
+                left_open=(time.time() - self.created_at) >= 30)
         self.destroy()
         if self.on_close:
             self.on_close()

@@ -331,10 +331,11 @@ class BehaviorStats:
     popups_left_open: int = 0  # popups that were left for 30+ seconds
     idle_seconds: int = 0
     close_times: list[float] = field(default_factory=list)  # timestamps of recent closes
+    last_active: float = field(default_factory=time.time)  # last user close (idle clock)
 
     @property
     def close_rate(self) -> float:
-        """Ratio of closed popups to total spawned (0.0-1.0)."""
+        """Share of popups actually dismissed: closed / (closed + left-open 30s+). 0.0-1.0."""
         total = self.popups_closed + self.popups_left_open
         return self.popups_closed / total if total > 0 else 0.0
 
@@ -720,6 +721,9 @@ class AIController:
             "- Goth: black backgrounds with purple text (goth girls)\n"
             "- Bimbo: pink backgrounds with a different shade of pink text (obviously bimbos)\n"
             "Choose the skin that best fits this level's active mood - let the mood's vibe drive the pick; when none fit, return Original.\n\n"
+            "You control the user's experience through these settings — pick each one to shape the intensity, pace, and vibe of THIS level in your own voice. "
+            "Weigh how deep into the corruption they are, how they've been reacting (close_rate = share of popups they actually dismissed; spam_closing = rapid-fire clicking; leaving_popups = ignoring everything on screen; idle = seconds since their last close), and how hard you want to push them right now. "
+            "A slow build is as much your call as a full rush — not everything needs to be maxed.\n"
             "Return ONLY a JSON object with these keys:\n"
             '  "popupMod": 0-100 (image popup chance)\n'
             '  "vidMod": 0-100 (video popup chance)\n'
@@ -728,16 +732,16 @@ class AIController:
             f'  "capPopChance": 0-{self.settings.ai_corruption_subliminal_end} (subliminal popup chance, percent)\n'
             '  "denialChance": 0-100\n'
             '  "hypnoChance": 0-100\n'
-            '  "notificationChance": 0-100\n'
+            '  "notificationChance": 0-100 (chance a system-notification popup fires this level)\n'
             f'  "movingChance": 0-{self.settings.ai_corruption_moving_cap} (popup moving chance, percent)\n'
-            '  "videoVolume": 0-100\n'
-            '  "audioVolume": 0-100\n'
-            f'  "delay_ms": {dmin_ms}-{lvl_cap} (turn delay in ms)\n'
-            '  "buttonless": true/false\n'
-            '  "timeoutPopups": true/false\n'
-            '  "panicDisabled": true/false\n'
+            '  "videoVolume": 0-100 (playback loudness of spawned video, 0=silent, 100=full — you can ramp these)\n'
+            '  "audioVolume": 0-100 (playback loudness of spawned audio, 0=silent, 100=full)\n'
+            f'  "delay_ms": {dmin_ms}-{lvl_cap} (turn delay in ms — lower = faster and more frantic, higher = slower and more savoring)\n'
+            '  "buttonless": true/false (remove close buttons so popups can\'t be dismissed — hold for when you want no mercy)\n'
+            '  "timeoutPopups": true/false (auto-fade popups after a few seconds so the screen doesn\'t lag — reach for it when popups pile up)\n'
+            '  "panicDisabled": true/false (kill the user\'s panic/stop button — deep levels only)\n'
             '  "theme": one of "Original" | "Dark" | "The One" | "Ransom" | "Goth" | "Bimbo"\n'
-            '  "active_moods": ["mood1", "mood2"] (which moods to activate)\n'
+            '  "active_moods": ["mood1", "mood2"] (which mood pools to draw popups from — match the vibe of this level)\n'
             '  "speak": "A short teasing line about this level~"\n'
             "Make settings meet or exceed the floor minimums."
         )
@@ -1547,14 +1551,24 @@ class AIController:
         """Called when a popup is spawned. (Spawn count is no longer tracked.)"""
         pass
 
-    def record_popup_close(self) -> None:
-        """Called when a popup is closed."""
+    def record_popup_close(self, count_spam: bool = True, left_open: bool = False) -> None:
+        """Called when a popup is closed.
+        count_spam: True for user-initiated closes — feeds the spam-closing
+            timer and re-arms the idle clock. False for auto/timeout closes.
+        left_open: True if the popup was on screen 30+ seconds before closing
+            — feeds close_rate and the leave-be bonus.
+        """
         with self._behavior_lock:
             self.behavior.popups_closed += 1
-            self.behavior.close_times.append(time.time())
-            # Keep only last 30 seconds of close history
-            cutoff = time.time() - 30
-            self.behavior.close_times = [t for t in self.behavior.close_times if t > cutoff]
+            if count_spam:
+                now = time.time()
+                self.behavior.close_times.append(now)
+                # Keep only last 30 seconds of close history
+                cutoff = now - 30
+                self.behavior.close_times = [t for t in self.behavior.close_times if t > cutoff]
+                self.behavior.last_active = now
+            if left_open:
+                self.behavior.popups_left_open += 1
 
     # ---- XP System ----
 
@@ -3616,9 +3630,13 @@ class AIController:
 
             if self.behavior.is_leaving_be:
                 self.add_xp(XP_LEAVE_BE_BONUS, "leave-be")
+            # Idle = seconds since the user's last popup close (30s grace before
+            # anything counts). Recomputed each turn rather than accumulated, so
+            # the value always reflects reality and re-arms cleanly after a bonus.
+            self.behavior.idle_seconds = max(0, int(time.time() - self.behavior.last_active) - 30)
             if self.behavior.idle_seconds >= 60:
                 self.add_xp(XP_IDLE_BONUS, "idle")
-                self.behavior.idle_seconds = 0
+                self.behavior.last_active = time.time()
 
             # Detect mood changes for XP
             current_moods = set(self.pack.active_moods) if self.pack.active_moods else set()
