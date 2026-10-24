@@ -1946,6 +1946,29 @@ class AIController:
 
         Thread(target=_run, daemon=True).start()
 
+    def _fire_tts_on_play(self, cb: Any) -> None:
+        """L68b: fire a caller's on_play callback safely when its line is
+        DROPPED before it ever plays. A dropped line never reaches playback,
+        so any state a caller hung on on_play (the buttonless burst start/end)
+        must still land — on a daemon thread with try/except, so a callback
+        bug can't wedge the flush/worker. Mirrors _fire_tts_on_done; the two
+        burst callbacks (settings flips + close_all_popups) already run on a
+        background thread in the normal player path, so this adds no new
+        threading. on_play then fires EXACTLY once per line: at playback start
+        if it plays, or here if it's dropped (flush / synth-discard /
+        player-epoch-discard — each line is dropped at only one of those).
+        """
+        if cb is None:
+            return
+
+        def _run() -> None:
+            try:
+                cb()
+            except Exception as e:  # noqa: BLE001 - callback must never kill the worker
+                logging.warning(f"TTS on_play callback (dropped line) failed: {e}")
+
+        Thread(target=_run, daemon=True).start()
+
     def _flush_tts_stale(self, reason: str) -> None:
         """Drop every queued/synthesized TTS line — they describe the
         pre-level-up state (level/moods as of generation time). The level-up
@@ -1957,11 +1980,23 @@ class AIController:
         would go silent forever)."""
         with self._tts_lock:
             had_first = any(p.first_message for p in self._tts_queue)
+            # L68b: a dropped line never plays — fire any caller's on_play (the
+            # buttonless burst start/end) so its state still lands. Each pending
+            # line is dropped at exactly one point (here, or the synth/player
+            # epoch-discard), so on_play fires exactly once per line.
+            for p in self._tts_queue:
+                if p.on_play is not None:
+                    self._fire_tts_on_play(p.on_play)
             self._tts_queue.clear()
             self._tts_epoch += 1
         with self._ready_lock:
             ready_items = list(self._ready)
             self._ready.clear()
+        # L68b: same as the queue path above — a ready line that never plays
+        # still fires its on_play (burst state) so the drop doesn't strand it.
+        for r in ready_items:
+            if r.on_play is not None:
+                self._fire_tts_on_play(r.on_play)
         # Unlink OUTSIDE the lock: file I/O under _ready_lock would hold up the
         # synth loop's backpressure check (it polls the lock in a tight loop).
         for r in ready_items:
@@ -2010,6 +2045,12 @@ class AIController:
             # drop it instead of playing a line about the old level.
             if item.epoch < self._tts_epoch:
                 logging.info(f"TTS worker: stale epoch line dropped ({item.tag}, epoch {item.epoch} < {self._tts_epoch})")
+                # L68b: dropped before playback — fire on_play (burst state) so
+                # the discard doesn't strand the buttonless burst. (on_done
+                # fires only at playback end, which this line never reaches —
+                # no caller hangs state on a burst line's on_done.)
+                if item.on_play is not None:
+                    self._fire_tts_on_play(item.on_play)
                 try:
                     os.unlink(item.file_path)
                 except OSError:
@@ -2183,6 +2224,10 @@ class AIController:
                         # hang.
                         if item.on_done is not None:
                             self._fire_tts_on_done(lambda: item.on_done())
+                        # L68b: ...and fire on_play so its event-state change
+                        # (buttonless burst start/end) still lands.
+                        if item.on_play is not None:
+                            self._fire_tts_on_play(item.on_play)
                     else:
                         with self._ready_lock:
                             if item.priority:
