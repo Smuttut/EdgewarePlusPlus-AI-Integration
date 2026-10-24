@@ -751,7 +751,7 @@ class AIController:
             f'  "audioVolume": 0-{vol_cap} (playback loudness of spawned audio, 0=silent, 100=full)\n'
             f'  "delay_ms": {dmin_ms}-{lvl_cap} (turn delay in ms — lower = faster and more frantic, higher = slower and more savoring)\n'
             '  "buttonless": true/false (remove close buttons so popups can\'t be dismissed — hold for when you want no mercy)\n'
-            '  "timeoutPopups": true/false (auto-fade popups after a few seconds so the screen doesn\'t lag — reach for it when popups pile up)\n'
+            '  "timeoutPopups": true/false (auto-fade popups after a few seconds — true when you want the screen to clear itself without input, false when you want the user to fight through them; you can toggle it per level)\n'
             '  "panicDisabled": true/false (kill the user\'s panic/stop button — deep levels only)\n'
             '  "theme": one of "Original" | "Dark" | "The One" | "Ransom" | "Goth" | "Bimbo"\n'
             '  "active_moods": ["mood1", "mood2"] (which mood pools to draw popups from — match the vibe of this level)\n'
@@ -1110,8 +1110,12 @@ class AIController:
         # Boolean flags
         if config.get("buttonless") or floor.get("buttonless"):
             self.settings.buttonless = True
-        if config.get("timeoutPopups") or floor.get("timeoutPopups"):
-            self.settings.timeout_enabled = True
+        # L67: AI owns auto-fade per level — bidirectional: true turns it on
+        # (and applies to already-open popups), false turns it off again. The
+        # popup-count lag guard in the turn tick can still take over above/below
+        # its thresholds regardless of the AI's choice.
+        self.settings.timeout_enabled = bool(config.get("timeoutPopups", False))
+        if self.settings.timeout_enabled:
             self._apply_timeout_to_existing()
         if config.get("panicDisabled") or floor.get("panicDisabled"):
             self.settings.panic_disabled = True

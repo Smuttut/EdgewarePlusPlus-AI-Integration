@@ -50,7 +50,7 @@ class VideoPopup(Popup):
             return True
         return False
 
-    def close(self, silent: bool = False) -> None:
+    def close(self, silent: bool = False, auto: bool = False) -> None:
         self.player.close()
-        super().close(silent=silent)
+        super().close(silent=silent, auto=auto)
         self.state.video_number -= 1
