@@ -102,7 +102,26 @@ def apply_corruption_level(settings: Settings, pack: Pack, state: State) -> None
         settings.load_settings()
 
 
+def ai_owns_corruption_levels(settings: Settings) -> bool:
+    """L69: True while the AI controller owns level progression (dynamic mode).
+
+    The pack script (corrupt/progress_corruption) and every vanilla trigger
+    funnel their level advances through update_corruption_level, so this is
+    the single choke point that keeps external writers from stealing levels
+    out of the AI's hands mid-session. The check is LIVE (re-evaluated per
+    advance), so a script or clock attached before the AI enabled is still
+    suppressed the moment dynamic mode turns on."""
+    return settings.ai_enabled and settings.ai_dynamic_corruption
+
+
 def update_corruption_level(settings: Settings, pack: Pack, state: State) -> None:
+    # L69: while the AI owns levels, no external writer (pack script,
+    # Timed/Popup/Launch clock) may advance the level number or apply a
+    # level's mood pool — in dynamic mode moods change only at AI level-ups.
+    # Pack mode (AI off) is untouched: the gate is false, vanilla behavior
+    # exactly as before.
+    if ai_owns_corruption_levels(settings):
+        return
     state.corruption_level = next_corruption_level(settings, pack, state)
     apply_corruption_level(settings, pack, state)
 
