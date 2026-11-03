@@ -21,6 +21,7 @@ import logging
 from tkinter import Tk
 
 from config.settings import Settings
+from features.corruption import ai_owns_corruption_levels
 from pack import Pack
 from state import State
 
@@ -365,6 +366,15 @@ class Block:
 
 def run_script(root: Tk, settings: Settings, pack: Pack, state: State) -> None:
     if not pack.paths.script.is_file():
+        return
+    # L70: in dynamic mode the AI owns the whole show — the pack script's
+    # progression theater (per-level voice lines, subliminals, binaural loop,
+    # its own timers/observers) narrates the pack author's version of the
+    # levels, which disagrees with the AI's floors. Kill the script wholesale
+    # rather than just its level writes (L69's gate). Pack mode (AI off)
+    # runs the script exactly as the pack author wrote it.
+    if ai_owns_corruption_levels(settings):
+        logging.info("Pack script disabled: AI owns the show (dynamic mode)")
         return
 
     modules = get_modules(root, settings, pack, state)
