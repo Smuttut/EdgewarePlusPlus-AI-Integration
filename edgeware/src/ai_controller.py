@@ -754,7 +754,7 @@ class AIController:
             '  "denialChance": 0-100\n'
             '  "hypnoChance": 0-100\n'
             f'  "notificationChance": 0-{notif_cap} (chance a system-notification popup fires this level)\n'
-            f'  "movingChance": 0-{self.settings.ai_corruption_moving_cap} (popup moving chance, percent)\n'
+            f'  "movingChance": 0-{self.settings.ai_corruption_moving_cap} (popup moving chance, integer percent)\n'
             f'  "videoVolume": 0-{vol_cap} (playback loudness of spawned video, 0=silent, 100=full — you can ramp these)\n'
             f'  "audioVolume": 0-{vol_cap} (playback loudness of spawned audio, 0=silent, 100=full)\n'
             f'  "delay_ms": {dmin_ms}-{lvl_cap} (turn delay in ms — lower = faster and more frantic, higher = slower and more savoring)\n'
@@ -1065,6 +1065,18 @@ class AIController:
             logging.warning(f"Level move judgment failed ({direction} to {target}): {e} — allowing the move")
             return "", True
 
+    def _pct(self, value: object, default: int = 0) -> int:
+        """L71: coerce an AI-JSON chance value to an integer percent.
+
+        roll() is dual-scale (int = 0-100 percent, float = 0-1 fraction),
+        so an uncast float from the model (e.g. 0.7 in a 0-1 band) meant
+        70% of popups drifting. Rounding to int keeps the caps honest.
+        """
+        try:
+            return int(round(float(value)))
+        except (TypeError, ValueError):
+            return default
+
     def _apply_level_config(self, level: int, config: dict) -> None:
         """Apply AI-generated config for a level, respecting floor minimums."""
         floor = self.corruption_floors.get(level, {})
@@ -1082,11 +1094,11 @@ class AIController:
         aud_cap = getattr(self.settings, "ai_corruption_audio_end", 100)
         vol_cap = getattr(self.settings, "ai_corruption_volume_end", 100)
         notif_cap = getattr(self.settings, "ai_corruption_notification_cap", 50)
-        self.settings.image_chance = min(max(config.get("popupMod", 0), floor.get("popupMod", 0)), pop_cap)
-        self.settings.video_chance = min(max(config.get("vidMod", 0), floor.get("vidMod", 0)), vid_cap)
-        self.settings.audio_chance = min(max(config.get("audioMod", 0), floor.get("audioMod", 0)), aud_cap)
-        self.settings.prompt_chance = min(max(config.get("promptMod", floor.get("promptMod", 0)), floor.get("promptMod", 0)), self.settings.ai_corruption_prompt_end)
-        self.settings.subliminal_chance = min(max(config.get("capPopChance", floor.get("capPopChance", 0)), floor.get("capPopChance", 0)), self.settings.ai_corruption_subliminal_end)
+        self.settings.image_chance = min(max(self._pct(config.get("popupMod", 0)), floor.get("popupMod", 0)), pop_cap)
+        self.settings.video_chance = min(max(self._pct(config.get("vidMod", 0)), floor.get("vidMod", 0)), vid_cap)
+        self.settings.audio_chance = min(max(self._pct(config.get("audioMod", 0)), floor.get("audioMod", 0)), aud_cap)
+        self.settings.prompt_chance = min(max(self._pct(config.get("promptMod", floor.get("promptMod", 0))), floor.get("promptMod", 0)), self.settings.ai_corruption_prompt_end)
+        self.settings.subliminal_chance = min(max(self._pct(config.get("capPopChance", floor.get("capPopChance", 0))), floor.get("capPopChance", 0)), self.settings.ai_corruption_subliminal_end)
         # Denial/hypno are EXACT per-level values keyed on special_type, not "AI can exceed"
         # floors — max() ratcheted a special level's 100% forward into the next level.
         # Setting directly from special_type allows lowering (denial→hypno/normal resets to 0).
@@ -1099,9 +1111,9 @@ class AIController:
             self.settings.denial_chance = 0
         else:  # normal
             self.settings.denial_chance = 0
-            self.settings.hypno_chance = max(config.get("hypnoChance", 0), floor.get("hypnoChance", 0))
-        self.settings.notification_chance = min(max(config.get("notificationChance", 0), floor.get("notificationChance", 0)), notif_cap)
-        self.settings.moving_chance = min(max(config.get("movingChance", 0), floor.get("movingChance", 0)), self.settings.ai_corruption_moving_cap)
+            self.settings.hypno_chance = max(self._pct(config.get("hypnoChance", 0)), floor.get("hypnoChance", 0))
+        self.settings.notification_chance = min(max(self._pct(config.get("notificationChance", 0)), floor.get("notificationChance", 0)), notif_cap)
+        self.settings.moving_chance = min(max(self._pct(config.get("movingChance", 0)), floor.get("movingChance", 0)), self.settings.ai_corruption_moving_cap)
         self.settings.video_volume = min(max(config.get("videoVolume", 40), floor.get("videoVolume", 40)), vol_cap)
         self.settings.audio_volume = min(max(config.get("audioVolume", 40), floor.get("audioVolume", 40)), vol_cap)
 
@@ -1185,7 +1197,7 @@ class AIController:
             logging.info(f"Level {level}: HYPMO special level active")
 
         logging.info(f"Level {level} config applied: popupMod={self.settings.image_chance}, vidMod={self.settings.video_chance}, "
-                     f"audioMod={self.settings.audio_chance}, delay={delay}ms, moods={active_moods}, special={special}")
+                     f"audioMod={self.settings.audio_chance}, moving={self.settings.moving_chance}%, delay={delay}ms, moods={active_moods}, special={special}")
 
     def __init__(self, settings: Settings, pack: Pack, state: State) -> None:
         self.settings = settings
