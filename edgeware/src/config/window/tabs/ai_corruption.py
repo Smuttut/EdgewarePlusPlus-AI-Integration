@@ -57,30 +57,30 @@ class AICorruptionTab(ScrollFrame):
         level_section.pack()
 
         _make_int_entry(level_section, "Min levels:", vars.ai_corruption_min_levels, hint="(default: 4)", enabled_var=vars.ai_enabled)
-        _make_int_entry(level_section, "Max levels:", vars.ai_corruption_max_levels, hint="(default: 16)", enabled_var=vars.ai_enabled)
+        _make_int_entry(level_section, "Max levels:", vars.ai_corruption_max_levels, hint="(default: 100)", enabled_var=vars.ai_enabled)
 
         # --- Delay Curve ---
         delay_section = ConfigSection(self.viewPort, "Delay Curve", "Controls turn/popups delay timing. Start is the delay at level 1, minimum is the fastest delay, and decay (0-100%) controls how steeply delay drops. Lower decay = faster escalation. The AI sets the delay on every level up between the start and min numbers. The Start delay decays down towards the Min delay as levels progress based on Decay rate forcing the AI to increase intensity as levels progress.")
         delay_section.pack()
 
-        _make_int_entry(delay_section, "Start delay (ms):", vars.ai_corruption_delay_start_ms, hint="(default: 8000)", enabled_var=vars.ai_enabled)
-        _make_int_entry(delay_section, "Min delay (ms):", vars.ai_corruption_delay_min_ms, hint="(default: 750)", enabled_var=vars.ai_enabled)
-        _make_int_entry(delay_section, "Decay rate (%):", vars.ai_corruption_delay_decay, hint="(default: 35, lower = faster)", enabled_var=vars.ai_enabled)
+        _make_int_entry(delay_section, "Start delay (ms):", vars.ai_corruption_delay_start_ms, hint="(default: 7000)", enabled_var=vars.ai_enabled)
+        _make_int_entry(delay_section, "Min delay (ms):", vars.ai_corruption_delay_min_ms, hint="(default: 2000)", enabled_var=vars.ai_enabled)
+        _make_int_entry(delay_section, "Decay rate (%):", vars.ai_corruption_delay_decay, hint="(default: 10, lower = faster)", enabled_var=vars.ai_enabled)
 
         # --- Escalation Curves ---
         esc_section = ConfigSection(self.viewPort, "Escalation Curves", "Controls popup/video/audio/prompt/subliminal probability ranges. Start is the minimum chance at level 1, end is the maximum at the last level. Values interpolate linearly between start and end across levels. Similar to Delay curves the AI sets a value between start and end caps each level up.")
         esc_section.pack()
 
-        _make_int_entry(esc_section, "Popup start (%):", vars.ai_corruption_popup_start, hint="(default: 30)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Popup start (%):", vars.ai_corruption_popup_start, hint="(default: 70)", enabled_var=vars.ai_enabled)
         _make_int_entry(esc_section, "Popup end (%):", vars.ai_corruption_popup_end, hint="(default: 100)", enabled_var=vars.ai_enabled)
         _make_int_entry(esc_section, "Video start (%):", vars.ai_corruption_vid_start, hint="(default: 5)", enabled_var=vars.ai_enabled)
-        _make_int_entry(esc_section, "Video end (%):", vars.ai_corruption_vid_end, hint="(default: 80)", enabled_var=vars.ai_enabled)
-        _make_int_entry(esc_section, "Audio start (%):", vars.ai_corruption_audio_start, hint="(default: 10)", enabled_var=vars.ai_enabled)
-        _make_int_entry(esc_section, "Audio end (%):", vars.ai_corruption_audio_end, hint="(default: 100)", enabled_var=vars.ai_enabled)
-        _make_int_entry(esc_section, "Prompt start (%):", vars.ai_corruption_prompt_start, hint="(default: 2)", enabled_var=vars.ai_enabled)
-        _make_int_entry(esc_section, "Prompt end / cap (%):", vars.ai_corruption_prompt_end, hint="(default: 3)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Video end (%):", vars.ai_corruption_vid_end, hint="(default: 60)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Audio start (%):", vars.ai_corruption_audio_start, hint="(default: 5)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Audio end (%):", vars.ai_corruption_audio_end, hint="(default: 30)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Prompt start (%):", vars.ai_corruption_prompt_start, hint="(default: 0)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Prompt end / cap (%):", vars.ai_corruption_prompt_end, hint="(default: 0)", enabled_var=vars.ai_enabled)
         _make_int_entry(esc_section, "Subliminal start (%):", vars.ai_corruption_subliminal_start, hint="(default: 0)", enabled_var=vars.ai_enabled)
-        _make_int_entry(esc_section, "Subliminal end / cap (%):", vars.ai_corruption_subliminal_end, hint="(default: 0)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Subliminal end / cap (%):", vars.ai_corruption_subliminal_end, hint="(default: 20)", enabled_var=vars.ai_enabled)
 
         # --- Volume ---
         vol_section = ConfigSection(self.viewPort, "Volume Ranges", "Controls video/audio volume ranges across corruption levels.")
@@ -103,9 +103,9 @@ class AICorruptionTab(ScrollFrame):
         caps_section.pack()
 
         _make_int_entry(caps_section, "Notification start (%):", vars.ai_corruption_notification_start, hint="(default: 0)", enabled_var=vars.ai_enabled)
-        _make_int_entry(caps_section, "Notification cap (%):", vars.ai_corruption_notification_cap, hint="(default: 50)", enabled_var=vars.ai_enabled)
+        _make_int_entry(caps_section, "Notification cap (%):", vars.ai_corruption_notification_cap, hint="(default: 2)", enabled_var=vars.ai_enabled)
         _make_int_entry(caps_section, "Moving chance start (%):", vars.ai_corruption_moving_start, hint="(default: 0)", enabled_var=vars.ai_enabled)
-        _make_int_entry(caps_section, "Moving chance cap (%):", vars.ai_corruption_moving_cap, hint="(default: 10)", enabled_var=vars.ai_enabled)
+        _make_int_entry(caps_section, "Moving chance cap (%):", vars.ai_corruption_moving_cap, hint="(default: 1)", enabled_var=vars.ai_enabled)
         _make_int_entry(caps_section, "Moving spam cap (%):", vars.ai_corruption_moving_spam_cap, hint="(default: 10)", enabled_var=vars.ai_enabled)
 
         # --- XP System ---
@@ -131,9 +131,9 @@ class AICorruptionTab(ScrollFrame):
         burst_section.pack()
 
         _make_int_entry(burst_section, "Auto-trigger chance on spam close (%):", vars.ai_buttonless_burst_chance, hint="(default: 25)", enabled_var=vars.ai_enabled)
-        _make_int_entry(burst_section, "Burst duration (turns):", vars.ai_buttonless_burst_turns, hint="(default: 15 )", enabled_var=vars.ai_enabled)
+        _make_int_entry(burst_section, "Burst duration (turns):", vars.ai_buttonless_burst_turns, hint="(default: 15)", enabled_var=vars.ai_enabled)
         _make_int_entry(burst_section, "Max bursts per level:", vars.ai_buttonless_bursts_per_level, hint="(default: 1, -1 = unlimited)", enabled_var=vars.ai_enabled)
-        _make_int_entry(burst_section, "Spam close window (seconds):", vars.ai_spam_close_window, hint="(default: 5, 5 closes to trigger)", enabled_var=vars.ai_enabled)
+        _make_int_entry(burst_section, "Spam close window (seconds):", vars.ai_spam_close_window, hint="(default: 4, 5 closes to trigger)", enabled_var=vars.ai_enabled)
 
         # --- Theme ---
         theme_ui_section = ConfigSection(self.viewPort, "Theme")

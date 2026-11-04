@@ -193,7 +193,7 @@ class AIControllerTab(ScrollFrame):
         fv_min_entry = Entry(fv_min_frame, textvariable=vars.ai_forced_view_min_size, width=8)
         fv_min_entry.pack(side="left", padx=2)
         set_enabled_when(fv_min_entry, enabled=(vars.ai_forced_view_enabled, True))
-        ConfigMessage(fv_section, "(default: 40)").pack()
+        ConfigMessage(fv_section, "(default: 70)").pack()
 
         fv_max_frame = Frame(fv_section)
         fv_max_frame.pack(fill="x", pady=2)
@@ -201,7 +201,7 @@ class AIControllerTab(ScrollFrame):
         fv_max_entry = Entry(fv_max_frame, textvariable=vars.ai_forced_view_max_size, width=8)
         fv_max_entry.pack(side="left", padx=2)
         set_enabled_when(fv_max_entry, enabled=(vars.ai_forced_view_enabled, True))
-        ConfigMessage(fv_section, "(default: 70)").pack()
+        ConfigMessage(fv_section, "(default: 90)").pack()
 
         # Forced view min interval (time cap)
         fv_interval_frame = Frame(fv_section)
