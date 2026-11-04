@@ -81,6 +81,11 @@ class AICorruptionTab(ScrollFrame):
         _make_int_entry(esc_section, "Prompt end / cap (%):", vars.ai_corruption_prompt_end, hint="(default: 0)", enabled_var=vars.ai_enabled)
         _make_int_entry(esc_section, "Subliminal start (%):", vars.ai_corruption_subliminal_start, hint="(default: 0)", enabled_var=vars.ai_enabled)
         _make_int_entry(esc_section, "Subliminal end / cap (%):", vars.ai_corruption_subliminal_end, hint="(default: 20)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Notification start (%):", vars.ai_corruption_notification_start, hint="(default: 0)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Notification cap (%):", vars.ai_corruption_notification_cap, hint="(default: 2)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Moving chance start (%):", vars.ai_corruption_moving_start, hint="(default: 0)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Moving chance cap (%):", vars.ai_corruption_moving_cap, hint="(default: 1)", enabled_var=vars.ai_enabled)
+        _make_int_entry(esc_section, "Moving spam cap (%):", vars.ai_corruption_moving_spam_cap, hint="(default: 10)", enabled_var=vars.ai_enabled)
 
         # --- Volume ---
         vol_section = ConfigSection(self.viewPort, "Volume Ranges", "Controls video/audio volume ranges across corruption levels.")
@@ -97,16 +102,6 @@ class AICorruptionTab(ScrollFrame):
         _make_int_entry(special_section, "Hypno chance (%):", vars.ai_corruption_hypno_chance, hint="(default: 50)", enabled_var=vars.ai_enabled)
         _make_int_entry(special_section, "Normal hypno cap (%):", vars.ai_corruption_normal_hypno_cap, hint="(default: 5)", enabled_var=vars.ai_enabled)
         _make_int_entry(special_section, "Special start offset:", vars.ai_corruption_special_start_offset, hint="(default: 2, added to mood_count)", enabled_var=vars.ai_enabled)
-
-        # --- Caps ---
-        caps_section = ConfigSection(self.viewPort, "Caps & Limits", "Controls the notification and moving chance curves. Start is the value at level 1, cap is the maximum at the last level. Passive movement follows the start→cap curve; spam closes add a 5%-minimum movement bump capped by the spam cap.")
-        caps_section.pack()
-
-        _make_int_entry(caps_section, "Notification start (%):", vars.ai_corruption_notification_start, hint="(default: 0)", enabled_var=vars.ai_enabled)
-        _make_int_entry(caps_section, "Notification cap (%):", vars.ai_corruption_notification_cap, hint="(default: 2)", enabled_var=vars.ai_enabled)
-        _make_int_entry(caps_section, "Moving chance start (%):", vars.ai_corruption_moving_start, hint="(default: 0)", enabled_var=vars.ai_enabled)
-        _make_int_entry(caps_section, "Moving chance cap (%):", vars.ai_corruption_moving_cap, hint="(default: 1)", enabled_var=vars.ai_enabled)
-        _make_int_entry(caps_section, "Moving spam cap (%):", vars.ai_corruption_moving_spam_cap, hint="(default: 10)", enabled_var=vars.ai_enabled)
 
         # --- XP System ---
         xp_section = ConfigSection(self.viewPort, "XP System", "Controls how much XP you earn per turn from simply existing, and how XP thresholds scale as you level up. Higher XP per turn = faster corruption progression. Escalation mode controls whether thresholds stay flat or grow exponentially. Growth factor (1-30) controls how steep the curve is — higher = harder to level up at late levels.")
