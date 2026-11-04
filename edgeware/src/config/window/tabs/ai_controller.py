@@ -1430,7 +1430,7 @@ class AIControllerTab(ScrollFrame):
         refresh_inj_tabs()
 
         # User Descriptors section (for TTS personalization)
-        desc_section = ConfigSection(self.viewPort, "TTS Personalization", "Physical descriptors and nicknames. Pick a value for each part — 'none' if you don't have one. Combine with prompt injection above for full control. Nicknames only have a 33% chance to be sent, for tts variation reasons. ")
+        desc_section = ConfigSection(self.viewPort, "TTS Personalization", "Physical descriptors and nicknames. Pick a value for each part — 'none' if you don't have one. Combine with prompt injection above for full control. Nicknames only have a 33% chance to be sent, for more tts variety. Use prompt injection above for more permanent nicknames. ")
         desc_section.pack()
 
         # Descriptor dropdowns

@@ -53,14 +53,14 @@ class AICorruptionTab(ScrollFrame):
         super().__init__()
 
         # --- Level Count ---
-        level_section = ConfigSection(self.viewPort, "Level Count", "Controls the total number of corruption levels. Minimum and maximum bounds are enforced — actual count depends on mood count and the caps here.")
+        level_section = ConfigSection(self.viewPort, "Level Count", "Controls the total number of corruption levels. Minimum and maximum bounds are enforced — All moods get their own solo levels based on intensity from pre-analysis and then mixed levels after that, so total levels is mood count x 2 but you can also cap the max.")
         level_section.pack()
 
         _make_int_entry(level_section, "Min levels:", vars.ai_corruption_min_levels, hint="(default: 4)", enabled_var=vars.ai_enabled)
         _make_int_entry(level_section, "Max levels:", vars.ai_corruption_max_levels, hint="(default: 16)", enabled_var=vars.ai_enabled)
 
         # --- Delay Curve ---
-        delay_section = ConfigSection(self.viewPort, "Delay Curve", "Controls popup delay timing. Start is the delay at level 1, minimum is the fastest delay, and decay (0-100%) controls how steeply delay drops. Lower decay = faster escalation.")
+        delay_section = ConfigSection(self.viewPort, "Delay Curve", "Controls turn/popups delay timing. Start is the delay at level 1, minimum is the fastest delay, and decay (0-100%) controls how steeply delay drops. Lower decay = faster escalation. The AI sets the delay on every level up between the start and min numbers. The Start delay decays down towards the Min delay as levels progress based on Decay rate forcing the AI to increase intensity as levels progress.")
         delay_section.pack()
 
         _make_int_entry(delay_section, "Start delay (ms):", vars.ai_corruption_delay_start_ms, hint="(default: 8000)", enabled_var=vars.ai_enabled)
@@ -68,7 +68,7 @@ class AICorruptionTab(ScrollFrame):
         _make_int_entry(delay_section, "Decay rate (%):", vars.ai_corruption_delay_decay, hint="(default: 35, lower = faster)", enabled_var=vars.ai_enabled)
 
         # --- Escalation Curves ---
-        esc_section = ConfigSection(self.viewPort, "Escalation Curves", "Controls popup/video/audio/prompt/subliminal probability ranges. Start is the minimum chance at level 1, end is the maximum at the last level. Values interpolate linearly between start and end across levels. The end values also act as hard caps on what the AI can roll.")
+        esc_section = ConfigSection(self.viewPort, "Escalation Curves", "Controls popup/video/audio/prompt/subliminal probability ranges. Start is the minimum chance at level 1, end is the maximum at the last level. Values interpolate linearly between start and end across levels. Similar to Delay curves the AI sets a value between start and end caps each level up.")
         esc_section.pack()
 
         _make_int_entry(esc_section, "Popup start (%):", vars.ai_corruption_popup_start, hint="(default: 30)", enabled_var=vars.ai_enabled)
@@ -90,7 +90,7 @@ class AICorruptionTab(ScrollFrame):
         _make_int_entry(vol_section, "Volume end (%):", vars.ai_corruption_volume_end, hint="(default: 100)", enabled_var=vars.ai_enabled)
 
         # --- Special Levels ---
-        special_section = ConfigSection(self.viewPort, "Special Levels", "Denial and hypno levels are randomly placed during session start. Chance controls the probability each type appears. Normal levels have a hypno cap to prevent accidental hypno early on. Special levels start at mood_count + offset.")
+        special_section = ConfigSection(self.viewPort, "Special Levels", "Denial and hypno levels are randomly placed during session start. Chance controls the probability each type appears. Normal hypno cap is for all levels. Special levels start at mood_count + offset.")
         special_section.pack()
 
         _make_int_entry(special_section, "Denial chance (%):", vars.ai_corruption_denial_chance, hint="(default: 50)", enabled_var=vars.ai_enabled)
@@ -131,7 +131,7 @@ class AICorruptionTab(ScrollFrame):
         burst_section.pack()
 
         _make_int_entry(burst_section, "Auto-trigger chance on spam close (%):", vars.ai_buttonless_burst_chance, hint="(default: 25)", enabled_var=vars.ai_enabled)
-        _make_int_entry(burst_section, "Burst duration (turns):", vars.ai_buttonless_burst_turns, hint="(default: 15, ~45s)", enabled_var=vars.ai_enabled)
+        _make_int_entry(burst_section, "Burst duration (turns):", vars.ai_buttonless_burst_turns, hint="(default: 15, )", enabled_var=vars.ai_enabled)
         _make_int_entry(burst_section, "Max bursts per level:", vars.ai_buttonless_bursts_per_level, hint="(default: 1, -1 = unlimited)", enabled_var=vars.ai_enabled)
         _make_int_entry(burst_section, "Spam close window (seconds):", vars.ai_spam_close_window, hint="(default: 5, 5 closes to trigger)", enabled_var=vars.ai_enabled)
 
