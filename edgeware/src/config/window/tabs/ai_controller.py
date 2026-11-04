@@ -230,6 +230,15 @@ class AIControllerTab(ScrollFrame):
         fw_entry.pack(side="left", padx=2)
         ConfigMessage(fv_section, "(default: 120000, 0 = off; warns if a turn stalls past this)").pack()
 
+        # ── AI Captions section ──
+        captions_section = ConfigSection(self.viewPort, "AI Captions", "The AI writes 10 captions each level up and adds them to the caption pool.")
+        captions_section.pack()
+
+        captions_row = ConfigRow(captions_section)
+        captions_row.pack()
+        captions_toggle = ConfigToggle(captions_row, "Enable AI Captions", variable=vars.ai_captions_enabled)
+        captions_toggle.grid(0, 0)
+
         # ── TTS section ──
         tts_section = ConfigSection(
             self.viewPort,
@@ -245,10 +254,6 @@ class AIControllerTab(ScrollFrame):
         tts_row.pack()
         tts_toggle = ConfigToggle(tts_row, "Enable TTS Voice", variable=vars.ai_tts_enabled)
         tts_toggle.grid(0, 0)
-
-        # AI captions toggle
-        captions_toggle = ConfigToggle(tts_row, "Enable AI Captions", variable=vars.ai_captions_enabled)
-        captions_toggle.grid(0, 2)
 
         # Engine selection row
         engine_row = ConfigRow(tts_section)
