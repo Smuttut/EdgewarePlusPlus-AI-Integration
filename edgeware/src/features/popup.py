@@ -57,6 +57,10 @@ class Popup(Toplevel):
         if state.ai_controller:
             state.ai_controller.record_popup_spawn()
 
+        # Track spawn for AI behavior stats
+        if state.ai_controller:
+            state.ai_controller.record_popup_spawn()
+
         self.theme = settings.theme
         self.denial = roll(self.settings.denial_chance)
 
