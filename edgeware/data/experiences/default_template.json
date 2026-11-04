@@ -4,7 +4,7 @@
     "The filename (without .json) is the card's dropdown name: mycard.json shows up as 'mycard'.",
     "",
     "Required: name, description. Everything else is OPTIONAL — any field you leave out",
-    "(or leave as an empty string) falls back, per-field, to the built-in jerk-off coach:",
+    "(or leave as an empty string) falls back, per-field, to the built-in default:",
     "",
     "  role      one paragraph: who the narrator is and what they're doing to you.",
     "  session   the setting: where, when, what's happening around you.",
@@ -16,6 +16,7 @@
     "{phase_instruction} is for the burst prompt, it tells the prompt if the buttonless burst is starting or ending and they look like this: 'You just removed all close buttons from the popups and made them unclickable. Tell the user they're trapped — the popups won't let them go now.'and a similar one for when it ends, if you want to edit those you have to do it in ai_controller.py.", 
     "{mood_context} gives the prompt the mood name and description from pre-analysis and some instructions to use that info, you can mess with it in ai_controller.py.",
     "With every prompt there is a \"recently said\" section with the last couple voice lines and captions inserted, this is the only context of the previous turn we have since every new prompt is fresh. It already comes with instructions to not use the same words but sometimes it doesn't take, so to stop the model from repeating the same lines you might want to add something like \"Always vary your phrasing, look at the recently said block and don't ever repeat the sentence structure or wording from anything you have already said, every sentence needs to be completely fresh!\" Mainly for forced_tts and forced_view. There is also \"level context\" block letting the model know if its a denial level or a hypno level, you can add some extra context/instruction to forced view like: \"If the level context says the popups are blurred (denial): YOU can see this picture clearly — the user can only make it out through the blur. Describe it as usual, and tease them for what they can't quite make out: name the details, make them squint.\"",
+    "The goal of the caption prompt is to make 10 captions, so keep that in mind when you prompt it.",
     "TTS-safe rules: no verbatim onomatopoeia, no speaking-instruction words. '~' is fine.",
     "This file itself is a valid card — selecting 'default_template' in the config UI",
     "gives you exactly the built-in experience, so it's also a live example."
