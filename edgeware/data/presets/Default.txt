@@ -1,0 +1,1 @@
+Edgeware++ AI Integration factory defaults — v21.1 base with the L74 AI configuration (AI on, Pocket-TTS "azelma", tuned corruption pacing). Use this to get back to the mod's known-good state if you've messed up your settings. Your own saved presets are not affected.

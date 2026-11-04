@@ -20,7 +20,7 @@ import logging
 import os
 import shutil
 from json.decoder import JSONDecodeError
-from tkinter import BooleanVar, IntVar, StringVar, messagebox, simpledialog
+from tkinter import BooleanVar, DoubleVar, IntVar, StringVar, messagebox, simpledialog
 
 from paths import Data
 
@@ -84,6 +84,8 @@ def apply_preset(preset: dict, vars: Vars, select: list[str] | None = None) -> N
         match var:
             case IntVar():
                 var.set(int(value))
+            case DoubleVar():
+                var.set(float(value))
             case BooleanVar():
                 var.set(value == 1)
             case StringVar():
