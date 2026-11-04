@@ -131,7 +131,7 @@ class AICorruptionTab(ScrollFrame):
         burst_section.pack()
 
         _make_int_entry(burst_section, "Auto-trigger chance on spam close (%):", vars.ai_buttonless_burst_chance, hint="(default: 25)", enabled_var=vars.ai_enabled)
-        _make_int_entry(burst_section, "Burst duration (turns):", vars.ai_buttonless_burst_turns, hint="(default: 15, )", enabled_var=vars.ai_enabled)
+        _make_int_entry(burst_section, "Burst duration (turns):", vars.ai_buttonless_burst_turns, hint="(default: 15 )", enabled_var=vars.ai_enabled)
         _make_int_entry(burst_section, "Max bursts per level:", vars.ai_buttonless_bursts_per_level, hint="(default: 1, -1 = unlimited)", enabled_var=vars.ai_enabled)
         _make_int_entry(burst_section, "Spam close window (seconds):", vars.ai_spam_close_window, hint="(default: 5, 5 closes to trigger)", enabled_var=vars.ai_enabled)
 
