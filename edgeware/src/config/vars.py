@@ -34,6 +34,11 @@ class Vars:
         default_config = load_default_config()
 
         self.config["packPath"] = self.config["packPath"] or "default"
+        # Fill Drive / Replace Images are permanently disabled in this mod —
+        # normalize them to off so they can never show as checked in the UI,
+        # regardless of what an old config or imported preset holds.
+        self.config["fill"] = 0
+        self.config["replace"] = 0
         for name, item in CONFIG_ITEMS.items():
             if not item.var:
                 continue

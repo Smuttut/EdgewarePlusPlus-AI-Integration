@@ -91,6 +91,11 @@ def apply_preset(preset: dict, vars: Vars, select: list[str] | None = None) -> N
             case StringVar():
                 var.set(value.strip())
 
+    # Fill Drive / Replace Images are permanently disabled in this mod —
+    # a pack preset can never enable them.
+    vars.fill_drive.set(False)
+    vars.replace_images.set(False)
+
     if danger:
         vars.safe_mode.set(True)
 

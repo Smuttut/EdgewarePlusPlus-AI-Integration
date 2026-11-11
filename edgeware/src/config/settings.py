@@ -46,6 +46,12 @@ class Settings:
 
             setattr(self, name, item.setting(value))
 
+        # Fill Drive / Replace Images are permanently disabled in this mod —
+        # clamp them here so a pack preset or imported config can never
+        # enable them in a running session.
+        self.fill_drive = False
+        self.replace_images = False
+
         self.pack_path = Data.PACKS / self.pack_path if self.pack_path else DEFAULT_PACK_PATH
         self.hibernate_fix_wallpaper = self.hibernate_fix_wallpaper and self.hibernate_mode
 
