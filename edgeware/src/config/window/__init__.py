@@ -56,7 +56,6 @@ from config.window.tabs.troubleshooting import TroubleshootingTab
 from config.window.tabs.tutorial import open_tutorial
 from config.window.utils import (
     config,
-    get_live_version,
     refresh,
     write_save,
 )
@@ -95,7 +94,6 @@ class ConfigWindow(Tk):
         ConfigMessage.message_off_var = vars.message_off
 
         local_version = default_config["versionplusplus"]
-        live_version = get_live_version()
 
         # tab display code start
         notebook = ttk.Notebook(self)  # tab manager
@@ -105,7 +103,7 @@ class ConfigWindow(Tk):
         notebook.add(general_tab, text="General")
         general_notebook = ttk.Notebook(general_tab)
         general_notebook.pack(expand=1, fill="both")
-        general_notebook.add(StartTab(vars, local_version, live_version, pack), text="Start")  # startup screen, info and presets
+        general_notebook.add(StartTab(vars, local_version, pack), text="Start")  # startup screen, info and presets
         general_notebook.add(InfoTab(pack), text="Pack Info")  # pack information
         general_notebook.add(DefaultFileTab(), text="Change Default Files")  # tab for changing default files
         general_notebook.add(SchedulingTab(vars), text="Scheduling")  # tab for scheduling edgeware to run in the future
@@ -188,8 +186,7 @@ class ConfigWindow(Tk):
         #    messagebox.showinfo('First Config', 'Config has not been run before. All settings are defaulted to frequency of 0 except for popups.\n[This alert will only appear on the first run of config]')
         # version alert — disabled: this is a mod build. The official repo is always
         # "newer", so the update popup just pointed users at files that would clobber
-        # our changes. get_live_version() returns a static marker and the red-label
-        # mismatch logic is gone from StartTab.
+        # our changes; the red-label mismatch logic is gone from StartTab.
         self.mainloop()
 
 

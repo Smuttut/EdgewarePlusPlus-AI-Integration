@@ -53,7 +53,7 @@ PRESET_TEXT = "Please be careful before importing unknown config presets! Double
 
 
 class StartTab(ScrollFrame):
-    def __init__(self, vars: Vars, local_version: str, live_version: str, pack: Pack) -> None:
+    def __init__(self, vars: Vars, local_version: str, pack: Pack) -> None:
         super().__init__()
 
         # Information
@@ -79,9 +79,6 @@ class StartTab(ScrollFrame):
         version_frame = Frame(information_section)
         version_frame.pack(fill="both", side="left", expand=1)
         Label(version_frame, text=f"Edgeware++ Local Version:\n{local_version}").pack(fill="x")
-        # No live GitHub version check in a mod build — show a neutral marker instead of
-        # the official version (which is always "newer" and used to turn this label red).
-        Label(version_frame, text=f"Build:\n{live_version}").pack(fill="x")
 
         pack_preset_section = Frame(self.viewPort, borderwidth=2, relief=RAISED)
         pack_preset_section.pack(padx=8, pady=8, fill="x")

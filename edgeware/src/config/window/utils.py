@@ -126,14 +126,6 @@ def confirm_overwrite(path: Path) -> bool:
     return confirm
 
 
-def get_live_version() -> str:
-    # This is a MOD build — the official repo's version is always ahead of ours, so a
-    # live check just produces a red label and an "Update Available" popup pointing at
-    # files that would overwrite our changes. Skip the GitHub fetch entirely (also
-    # removes a per-launch network call) and report a neutral marker instead.
-    return "Custom Build (Mod)"
-
-
 def write_save(vars: Vars, exit_at_end: bool = False) -> None:
     if vars.safe_mode.get() and exit_at_end and not safe_check(vars):
         return
