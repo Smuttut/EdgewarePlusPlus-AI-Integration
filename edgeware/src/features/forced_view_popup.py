@@ -15,6 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with Edgeware++.  If not, see <https://www.gnu.org/licenses/>.
 
+import logging
 import random
 import time
 from pathlib import Path
@@ -96,6 +97,14 @@ class ForcedViewPopup:
         else:
             container = self.window
 
+        # Give the window its FINAL geometry before any mpv-backed widget is
+        # created or played. An overrideredirect Toplevel starts at a default
+        # position; if the hypno branch below spawns the mpv child while the
+        # window is still unpositioned/mid-move, mpv can attach to a transient
+        # HWND state and never paint (black box). Regular popups set geometry
+        # before play — mirror that proven ordering.
+        self.window.geometry(f"{self.width}x{self.height}+{self.x}+{self.y}")
+
         # Resize image to fit popup while preserving aspect ratio.
         # Normalize mode BEFORE ImageTk.PhotoImage — raw P/LA/CMYK modes from
         # exotic files don't paint reliably (regular popups do .convert("RGBA")).
@@ -125,6 +134,12 @@ class ForcedViewPopup:
             self.player.properties["video-scale-x"] = max(self.width / self.height, 1)
             self.player.properties["video-scale-y"] = max(self.height / self.width, 1)
             self.player.play(self.pack.random_hypno(), img)
+            # Resilience: in subprocess mode the mpv child is a fresh
+            # interpreter (~1s boot). If its window attach fails, the child
+            # dies and this widget stays a black box for the whole duration.
+            # Watch it, and fall back to the plain image (we still hold the
+            # composited `img`) so the popup never shows black.
+            self.window.after(4000, lambda: self._mpv_fallback(img))
         else:
             photo = ImageTk.PhotoImage(img)
 
@@ -134,7 +149,6 @@ class ForcedViewPopup:
             label.pack(fill="both", expand=True)
 
         # Comment overlay removed — TTS speaks the analysis instead
-        self.window.geometry(f"{self.width}x{self.height}+{self.x}+{self.y}")
 
         # Track as popup
         state.popup_number += 1
@@ -143,6 +157,38 @@ class ForcedViewPopup:
         # Auto-close after duration
         duration = getattr(settings, "ai_forced_view_duration", 20) * 1000  # ms
         self.window.after(duration, self._fade_and_close)
+
+    def _mpv_fallback(self, img) -> None:
+        """Hypno safety net (Tk thread, ~4s after spawn): if the mpv child
+        process died (usually the window-attach race), swap the black
+        VideoPlayer for a plain image label. img is the composited image
+        from build time (denial blur already applied)."""
+        try:
+            if not self.window.winfo_exists():
+                return  # popup already closed
+            player = getattr(self, "player", None)
+            if player is None:
+                return
+            proc = getattr(player, "process", None)
+            if proc is None or proc.is_alive():
+                return  # embedded mode (no subprocess) or mpv is healthy
+            logging.warning(
+                f"AI forced view: mpv child died (exitcode={proc.exitcode}); falling back to plain image"
+            )
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+            try:
+                player.destroy()
+            except Exception:
+                pass
+            photo = ImageTk.PhotoImage(img.convert("RGB"))
+            label = Label(player.master, image=photo, bg="black")
+            label.image = photo  # Keep reference
+            label.pack(fill="both", expand=True)
+        except Exception as e:
+            logging.warning(f"AI forced view: mpv fallback failed: {e}")
 
     def _fade_and_close(self) -> None:
         """Fade out and destroy the popup."""

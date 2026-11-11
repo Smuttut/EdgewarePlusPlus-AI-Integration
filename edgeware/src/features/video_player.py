@@ -17,6 +17,8 @@
 
 import logging
 import multiprocessing
+import time
+import traceback
 from pathlib import Path
 from tkinter import Label, Misc
 
@@ -39,9 +41,22 @@ def make_mpv_player(wid: int, properties: dict[str, str], overlay: Image.Image |
 
 
 def mpv_subprocess(media: Path, wid: int, properties: dict[str, str], overlay: Image.Image | None) -> None:
-    player = make_mpv_player(wid, properties, overlay)
-    player.play(str(media))
-    player.wait_for_playback()
+    try:
+        player = make_mpv_player(wid, properties, overlay)
+        player.play(str(media))
+        player.wait_for_playback()
+    except Exception:
+        # Spawned children are fresh interpreters without the app's logging
+        # config, so log twice: root logger (stderr in console runs) + a
+        # dedicated file in the app log directory.
+        logging.exception("mpv subprocess playback failed")
+        try:
+            from paths import Data
+
+            with open(Data.LOGS / "mpv-subprocess.log", "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} mpv subprocess failed: {traceback.format_exc()}\n")
+        except Exception:
+            pass
 
 
 class VideoPlayer(Label):
