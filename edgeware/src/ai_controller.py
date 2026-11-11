@@ -986,35 +986,53 @@ class AIController:
             moods = self.corruption_floors.get(lvl, {}).get("active_moods", [])
             return ", ".join(str(m) for m in moods) if moods else "the moods of that level"
 
-        if direction == "back":
-            direction_line = (
-                f"Direction: BACK — from level {current}/{max_level} to level {target}, "
-                f"the level whose mood is: {_mood_names(target)}."
-            )
-        else:
-            skipped = [str(l) for l in range(current + 1, target)]
-            skipped_txt = ", ".join(skipped) if skipped else "none"
-            direction_line = (
-                f"Direction: FORWARD — from level {current}/{max_level} to level {target}, "
-                f"skipping ahead past levels {skipped_txt} to reach a level whose mood is: "
-                f"{_mood_names(target)}."
-            )
+        def _parse_bool(value, default: bool) -> bool:
+            # Lenient: json_object mode usually returns a real bool, but strings like
+            # "false"/"yes" must coerce correctly so a deny is never silently read as an allow.
+            if value is None:
+                return default
+            if isinstance(value, bool):
+                return value
+            if isinstance(value, (int, float)):
+                return value != 0
+            if isinstance(value, str):
+                return value.strip().lower() in ("true", "yes", "y", "1", "allow", "allowed")
+            return default
+
+        direction_word = "BACK" if direction == "back" else "FORWARD"
+        direction_line = (
+            f"Direction: {direction_word} — from level {current}/{max_level} to level {target}, "
+            f"a level whose mood is: {_mood_names(target)}."
+        )
 
         task_text = (
             "## Task\n"
-            "The user is manually moving the corruption level.\n"
+            "The user is asking for a manual level move — the button press is a REQUEST, "
+            "not an action yet.\n"
             f"{direction_line}\n"
-            "They are pressing the button and asking you in real time whether to allow it — "
-            "your allow field decides whether the level actually moves.\n"
-            "React to the move in your own voice, as your character would: the feeling is "
-            "driven entirely by your personality (a possessive or dominant character may "
-            "complain, grumble, or refuse; a sweet, loving character may pout gently or coo "
-            "them along). Let it come out of your voice, not a generic reaction.\n"
+            "You decide whether to allow it. This is a real decision with real consequences: "
+            f"allow=true and the level moves; allow=false and they stay at level {current}.\n"
+            "Decide first, then write: choose your verdict (grant or deny) before you write "
+            "the line, and the line must carry that verdict all the way to the end.\n"
+            "Weigh the moment as your character would: the mood they are about to leave, the "
+            "mood you would be giving them, and how you feel about it right now. You are free "
+            "to deny — a dominant or possessive character often makes the user wait, work for "
+            "it, or earn it — and denying is doing your job well, not failing the user. But "
+            "denial is a tool, not a default: some requests deserve a yes, some deserve a no. "
+            "A character who allows everything is just as predictable as one who denies "
+            "everything, so decide each time as the moment deserves.\n"
+            "Watch the tail: a withholding that dissolves into a softening at the end is a "
+            "denial wearing a yes — if your line withholds, it must end withholding, and "
+            "allow is false.\n"
+            "Then speak the line: your reaction to their request, in your own voice, the "
+            "feeling driven entirely by your personality.\n"
+            "Your line and your allow field must agree: if your line says no, allow must be "
+            "false; if allow is false, your line must actually withhold the move.\n"
             "If you allow it, you may weave in one short demand about how they should behave "
             "once the move lands.\n"
             "Return ONLY a JSON object with these keys:\n"
-            '  "text": "The line you speak to the user about their move (short, in character)"\n'
-            '  "allow": true/false'
+            '  "text": "The line you speak to the user about their request (short, in character)"\n'
+            '  "allow": true if the level moves, false if you denied and they stay put'
         )
 
         # Wait for the main AI turn lock to release (up to 5 seconds) — same
@@ -1057,7 +1075,7 @@ class AIController:
             content = result["choices"][0]["message"]["content"].strip()
             parsed = self._parse_json_content(content, "level_move") or {}
             line = str(parsed.get("text", "")).strip()
-            allow = bool(parsed.get("allow", True))
+            allow = _parse_bool(parsed.get("allow"), True)
             logging.info(f"Level move {direction} to {target}: allow={allow}, line={line[:60]!r}")
             return line, allow
 
