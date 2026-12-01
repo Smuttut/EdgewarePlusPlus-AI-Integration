@@ -64,16 +64,13 @@ class StartTab(ScrollFrame):
         github_frame = Frame(information_section)
         github_frame.pack(fill="both", side="left", expand=1)
         github_url = "https://github.com/Smuttut/EdgewarePlusPlus-AI-Integration"
-        download_url = "https://github.com/Smuttut/EdgewarePlusPlus-AI-Integration/archive/refs/heads/main.zip"
-        Button(github_frame, text="Open Edgeware++ Github", command=lambda: webbrowser.open(github_url)).pack(fill="both", expand=1)
-        # Mod build: downloading the official main.zip would overwrite our changes, so the
-        # button is disabled — updates should come from the mod's own repo/build.
-        download_button = Button(github_frame, text="Download Newest Update", state="disabled")
-        download_button.pack(fill="both", expand=1)
+        patreon_url = "https://www.patreon.com/smuttut"
+        Button(github_frame, text="Open Edgeware++-AI-Integration Github", command=lambda: webbrowser.open(github_url)).pack(fill="both", expand=1)
+        patreon_button = Button(github_frame, text="Smuttut's Patreon", command=lambda: webbrowser.open(patreon_url))
+        patreon_button.pack(fill="both", expand=1)
         CreateToolTip(
-            download_button,
-            "This is a modified Edgeware++ build — downloading the official update would overwrite the mod's changes.\n"
-            "Get updates from the mod's own repo/build instead of the official release.",
+            patreon_button,
+            "If you had fun, consider supporting me on patreon for more goonfuel and mods like this.",
         )
 
         version_frame = Frame(information_section)
