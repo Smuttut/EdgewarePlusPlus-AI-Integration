@@ -185,6 +185,11 @@ edgeware/data/presets/*
 edgeware/data/experiences/*
 !edgeware/data/experiences/default_template.json
 !edgeware/data/experiences/Goon_together.json
+!edgeware/data/characters
+edgeware/data/characters/*
+!edgeware/data/characters/goon_queen.json
+!edgeware/data/characters/sadistic_ai.json
+!edgeware/data/characters/shy_girlfriend.json
 ruffruff.bat
 
 *.zip
