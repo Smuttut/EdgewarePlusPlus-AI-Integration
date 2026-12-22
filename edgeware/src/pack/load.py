@@ -292,12 +292,14 @@ def load_index_fallback(paths: PackPaths) -> Index:
         else:
             get_or_add_mood(mood_name).web.append(web_url)
 
-    # No moods defined anywhere (no index.json / media.json / caption or
-    # prompt mood sources): synthesize one mood named after the pack, so
-    # every media file has a mood to filter on. Without this, media_moods
-    # stays empty and dynamic AI corruption has no real mood to rank,
-    # pre-analyze, or force-view from.
-    if not index.moods:
+    # No media assigned to any mood (no index.json / media.json): give
+    # every media file a mood to filter on, so dynamic AI corruption can
+    # pre-analyze, rank, and force-view instead of sampling empty pools.
+    # - No moods at all: synthesize one mood named after the pack.
+    # - Moods exist (e.g. from caption/prompt sources only): partition the
+    #   sorted file list round-robin across them — deterministic, balanced,
+    #   and keeps vanilla's "unmapped = any mood" spirit without a new mood.
+    if not index.media_moods:
         image_exts = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"}
         video_exts = {".mp4", ".webm", ".mkv", ".avi"}
         audio_exts = {".mp3", ".wav", ".ogg", ".flac", ".webm"}
@@ -307,18 +309,23 @@ def load_index_fallback(paths: PackPaths) -> Index:
             + list_media(paths.audio, lambda f: Path(f).suffix.lower() in audio_exts)
         )
         if media:
-            mood_name = ""
-            try:
-                with open(paths.info) as f:
-                    info_name = json.load(f).get("name", "")
-                if isinstance(info_name, str) and info_name.strip():
-                    mood_name = info_name.strip()
-            except Exception:
-                pass
-            mood_name = mood_name or paths.root.name
-            index.media_moods = {path.name: mood_name for path in media}
-            get_or_add_mood(mood_name)
-            logging.info(f"No moods defined — synthesized '{mood_name}' mood from {len(media)} media files")
+            if not index.moods:
+                mood_name = ""
+                try:
+                    with open(paths.info) as f:
+                        info_name = json.load(f).get("name", "")
+                    if isinstance(info_name, str) and info_name.strip():
+                        mood_name = info_name.strip()
+                except Exception:
+                    pass
+                mood_name = mood_name or paths.root.name
+                index.media_moods = {path.name: mood_name for path in media}
+                get_or_add_mood(mood_name)
+                logging.info(f"No moods defined — synthesized '{mood_name}' mood from {len(media)} media files")
+            else:
+                for i, path in enumerate(sorted(media, key=lambda p: p.name)):
+                    index.media_moods[path.name] = index.moods[i % len(index.moods)].name
+                logging.info(f"No media_moods — partitioned {len(media)} media files across {len(index.moods)} moods")
 
     return index
 
