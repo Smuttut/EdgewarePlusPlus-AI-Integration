@@ -292,6 +292,34 @@ def load_index_fallback(paths: PackPaths) -> Index:
         else:
             get_or_add_mood(mood_name).web.append(web_url)
 
+    # No moods defined anywhere (no index.json / media.json / caption or
+    # prompt mood sources): synthesize one mood named after the pack, so
+    # every media file has a mood to filter on. Without this, media_moods
+    # stays empty and dynamic AI corruption has no real mood to rank,
+    # pre-analyze, or force-view from.
+    if not index.moods:
+        image_exts = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"}
+        video_exts = {".mp4", ".webm", ".mkv", ".avi"}
+        audio_exts = {".mp3", ".wav", ".ogg", ".flac", ".webm"}
+        media = (
+            list_media(paths.image, lambda f: Path(f).suffix.lower() in image_exts)
+            + list_media(paths.video, lambda f: Path(f).suffix.lower() in video_exts)
+            + list_media(paths.audio, lambda f: Path(f).suffix.lower() in audio_exts)
+        )
+        if media:
+            mood_name = ""
+            try:
+                with open(paths.info) as f:
+                    info_name = json.load(f).get("name", "")
+                if isinstance(info_name, str) and info_name.strip():
+                    mood_name = info_name.strip()
+            except Exception:
+                pass
+            mood_name = mood_name or paths.root.name
+            index.media_moods = {path.name: mood_name for path in media}
+            get_or_add_mood(mood_name)
+            logging.info(f"No moods defined — synthesized '{mood_name}' mood from {len(media)} media files")
+
     return index
 
 

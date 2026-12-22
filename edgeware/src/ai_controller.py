@@ -1111,20 +1111,29 @@ class AIController:
                 logging.info(f"Level {level}: UI theme set to {theme}")
 
         # Active moods — enforce single mood on early levels (structural guard)
-        # On levels 1..mood_count, ONLY the floor's pre-ranked mood is allowed
+        # On levels 1..mood_count, ONLY the floor's pre-ranked mood is allowed.
+        # Guard: drop AI-invented names that aren't real pack moods (a phantom
+        # name has no media behind it, so filter_media would return []), fall
+        # back to the floor's moods, and never wipe the current set to empty.
         active_moods = config.get("active_moods", [])
         if active_moods:
-            # Count moods for this level — check if it's a single-mood level
             floor_moods = floor.get("active_moods", [])
             if len(floor_moods) == 1 and len(active_moods) > 1:
                 # Single-mood level — ignore AI's multi-mood choice, use floor's mood
-                self.pack.active_moods = set(floor_moods)
+                self.pack.active_moods = MoodSet(floor_moods)
                 logging.info(f"Level {level} forced single mood: {floor_moods} (AI returned {active_moods})")
             else:
-                self.pack.active_moods = set(active_moods)
-                logging.info(f"Level {level} active moods: {active_moods}")
+                real = [m for m in active_moods if m in self.available_moods]
+                if real:
+                    self.pack.active_moods = MoodSet(real)
+                    logging.info(f"Level {level} active moods: {real}")
+                elif floor_moods:
+                    self.pack.active_moods = MoodSet(floor_moods)
+                    logging.info(f"Level {level} active moods fell back to floor: {floor_moods} (AI returned {active_moods})")
+                else:
+                    logging.info(f"Level {level} active moods kept current (AI returned only unknown: {active_moods})")
         elif floor.get("active_moods"):
-            self.pack.active_moods = set(floor["active_moods"])
+            self.pack.active_moods = MoodSet(floor["active_moods"])
         # L69: whatever mood set settled for this level (floor pool or AI
         # curation) is now the applied set — tag it for the turn-tick log.
         self._moods_applied_for_level = level
