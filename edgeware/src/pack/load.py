@@ -323,6 +323,7 @@ def load_index_fallback(paths: PackPaths) -> Index:
                 get_or_add_mood(mood_name)
                 logging.info(f"No moods defined — synthesized '{mood_name}' mood from {len(media)} media files")
             else:
+                index.partitioned = True
                 for i, path in enumerate(sorted(media, key=lambda p: p.name)):
                     index.media_moods[path.name] = index.moods[i % len(index.moods)].name
                 logging.info(f"No media_moods — partitioned {len(media)} media files across {len(index.moods)} moods")

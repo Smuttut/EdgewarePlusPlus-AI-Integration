@@ -665,7 +665,7 @@ class AIController:
         if self.pre_analysis_cache:
             for mood_name, data in sorted(self.pre_analysis_cache.items(), key=lambda x: x[1].get("final_intensity", 6)):
                 mood_summary += (
-                    f"  - {mood_name}: intensity {data.get('final_intensity', 'N/A')}, "
+                    f"  - {self._mood_display(mood_name)}: intensity {data.get('final_intensity', 'N/A')}, "
                     f"{data.get('image_count', 0)} img, {data.get('video_count', 0)} vid, "
                     f"{data.get('audio_count', 0)} aud"
                 )
@@ -680,7 +680,7 @@ class AIController:
                 mood_summary += "  Full themes for THIS level's dominant active moods:\n"
                 for mood_name in themed:
                     mood_summary += (
-                        f"    {mood_name}: {self.pre_analysis_cache[mood_name]['theme'].strip()}\n"
+                        f"    {self._mood_display(mood_name)}: {self.pre_analysis_cache[mood_name]['theme'].strip()}\n"
                     )
 
         # User behavior summary
@@ -1343,7 +1343,7 @@ class AIController:
                     captions = mood_obj.captions[:3]
 
             metadata.append({
-                "name": mood_name,
+                "name": self._mood_display(mood_name),
                 "image_count": len(mood_images),
                 "video_count": len(mood_videos),
                 "audio_count": len(mood_audio),
@@ -1365,6 +1365,17 @@ class AIController:
         for filename, mood in self.pack.index.media_moods.items():
             mood_to_files.setdefault(mood, []).append(filename)
         return mood_to_files
+
+    def _mood_display(self, mood_name: str) -> str:
+        """AI-facing mood name. For partitioned fallback packs, prefix the
+        pack name so a bare mood name still hints at what the pack is about
+        (internal names, cache keys, and guards stay bare)."""
+        if not mood_name or not getattr(self.pack.index, "partitioned", False):
+            return mood_name
+        pack_name = getattr(self.pack.info, "name", "") or ""
+        if not pack_name or pack_name == "Unnamed Pack":
+            pack_name = self.pack.paths.root.name
+        return f"{pack_name} - {mood_name}"
 
     def _active_mood_themes(self, focus_mood: str = "") -> str:
         """Return a compact block of mood themes for the currently active moods.
@@ -2763,6 +2774,7 @@ class AIController:
         # Per-image mood context — primes the vision model with what THIS mood is
         # about, and tells it to center its comment on that content (active
         # instruction, not just background, so the comment references the mood).
+        mood_name = self._mood_display(mood_name)
         mood_context = ""
         if mood_name:
             if mood_theme:
@@ -3258,7 +3270,7 @@ class AIController:
                 descriptions = []
                 focuses = []
                 tags = []
-                pre_prompt = VISION_PRE_ANALYSIS_PROMPT.format(mood_name=mood_name, bands=INTENSITY_BANDS)
+                pre_prompt = VISION_PRE_ANALYSIS_PROMPT.format(mood_name=self._mood_display(mood_name), bands=INTENSITY_BANDS)
                 for img_path in sample_paths:
                     result = self._query_vision(img_path, pre_prompt)
                     if result:
@@ -3281,7 +3293,7 @@ class AIController:
                 if getattr(self.settings, "ai_vision_mood_themes", 1) and (mood_tags or descriptions):
                     theme_result = self._query_vision_text(
                         VISION_MOOD_THEME_PROMPT.format(
-                            mood_name=mood_name,
+                            mood_name=self._mood_display(mood_name),
                             bands=INTENSITY_BANDS,
                             tags=", ".join(mood_tags) if mood_tags else "(none)",
                             descriptions=" | ".join(descriptions) if descriptions else "(none)",

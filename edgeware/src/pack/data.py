@@ -78,6 +78,10 @@ class Index:
     default: Default = field(default_factory=Default)
     moods: list[Mood] = field(default_factory=list)
     media_moods: dict[str, str] = field(default_factory=dict)
+    # True when media was partitioned round-robin across caption/prompt-only
+    # moods (no media_moods in the source pack) — AI-facing mood names get a
+    # pack-name display prefix; internal names stay bare.
+    partitioned: bool = False
 
 
 @dataclass
