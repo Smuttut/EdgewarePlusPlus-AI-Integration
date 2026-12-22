@@ -2895,8 +2895,8 @@ class AIController:
     def _chat_payload(self, messages, temperature=None, reasoning_effort=None):
         """Build one chat-completions payload from live settings.
 
-        Temperature comes from aiTemperature unless a call passes an explicit
-        override (vision keeps its lower 0.3/0.4). Reasoning goes on the wire
+        Temperature comes from aiTemperature for every call, vision included.
+        Reasoning goes on the wire
         as top-level reasoning_effort only (Hermes pattern: "none" is a real
         wire value, no chat_template_kwargs). max_tokens is omitted: an
         explicit cap lets reasoning starve content into "" (finish_reason
@@ -3161,7 +3161,7 @@ class AIController:
         ]
 
         try:
-            result = self._chat_call(messages, temperature=0.3)
+            result = self._chat_call(messages)
 
             content = result["choices"][0]["message"]["content"].strip()
             return self._parse_json_content(content)
@@ -3187,7 +3187,7 @@ class AIController:
         ]
 
         try:
-            result = self._chat_call(messages, temperature=0.4)
+            result = self._chat_call(messages)
 
             content = result["choices"][0]["message"]["content"].strip()
             return self._parse_json_content(content)
