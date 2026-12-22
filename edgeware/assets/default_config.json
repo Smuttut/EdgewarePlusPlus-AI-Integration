@@ -195,5 +195,7 @@
   "aiAudiocppTemperatureEnabled": 0,
   "aiAudiocppTemperature": 1.0,
   "aiAudiocppInstructionEnabled": 0,
-  "aiAudiocppInstruction": ""
+  "aiAudiocppInstruction": "",
+  "aiReasoningEffort": "none",
+  "aiPromptTimeoutSeconds": 300
 }

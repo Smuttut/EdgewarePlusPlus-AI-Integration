@@ -256,6 +256,8 @@ CONFIG_ITEMS = {
     "ai_api_key": Item("aiApiKey", STRING, StringVar, str),
     "ai_model": Item("aiModel", STRING, StringVar, str),
     "ai_temperature": Item("aiTemperature", Schema(Union(int, float)), DoubleVar, float),
+    "ai_reasoning_effort": Item("aiReasoningEffort", Schema(Union("none", "low", "medium", "high", "xhigh")), StringVar, str),
+    "ai_prompt_timeout_seconds": Item("aiPromptTimeoutSeconds", NONNEGATIVE, IntVar, int),
     # AI Vision
     "ai_vision_enabled": Item("aiVisionEnabled", BOOLEAN, BooleanVar, bool),
     "ai_vision_pre_analysis": Item("aiVisionPreAnalysis", BOOLEAN, BooleanVar, bool),

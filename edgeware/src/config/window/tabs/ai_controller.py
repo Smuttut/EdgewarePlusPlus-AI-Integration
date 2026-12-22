@@ -116,6 +116,24 @@ class AIControllerTab(ScrollFrame):
         set_enabled_when(temp_entry, enabled=(vars.ai_enabled, True))
         ConfigMessage(behavior_section, "(higher = more creative/random)").pack()
 
+        # Reasoning effort (top-level reasoning_effort on the wire; "none" is
+        # thinking-off for templates that honor it, graded levels for the rest)
+        effort_frame = Frame(behavior_section)
+        effort_frame.pack(fill="x", pady=2)
+        Label(effort_frame, text="Reasoning effort:").pack(side="left", padx=2)
+        effort_combo = ttk.Combobox(effort_frame, values=["none", "low", "medium", "high", "xhigh"], textvariable=vars.ai_reasoning_effort, width=12, state="readonly")
+        effort_combo.pack(side="left", padx=2)
+        set_enabled_when(effort_combo, enabled=(vars.ai_enabled, True))
+        ConfigMessage(behavior_section, "(none = thinking off; low = light reasoning)").pack()
+
+        # Prompt timeout
+        timeout_frame = Frame(behavior_section)
+        timeout_frame.pack(fill="x", pady=2)
+        Label(timeout_frame, text="Prompt timeout (seconds):").pack(side="left", padx=2)
+        timeout_entry = Entry(timeout_frame, textvariable=vars.ai_prompt_timeout_seconds, width=8)
+        timeout_entry.pack(side="left", padx=2)
+        set_enabled_when(timeout_entry, enabled=(vars.ai_enabled, True))
+
         # Vision Analysis section
         vision_section = ConfigSection(self.viewPort, "Vision Analysis", "Let the AI analyze images for mood classification. Requires a vision-capable model (e.g. qwen3, gemma4).")
         vision_section.pack()

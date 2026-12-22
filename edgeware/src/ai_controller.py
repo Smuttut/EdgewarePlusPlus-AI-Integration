@@ -310,13 +310,9 @@ BUTTONLESS_BURST_TURNS = 15  # ~45 seconds (configurable via ai_buttonless_burst
 # Forced TTS frequency (default, overridden by config ai_forced_tts_frequency)
 FORCED_TTS_FREQUENCY = 8
 
-# Max completion tokens for single-line TTS/caption generation. 100 was the
-# length of the JSON cliff: a long line (especially Goon-style verbose task
-# cards) hit finish_reason="length" mid-JSON and the lenient parser handed
-# the raw fragment to TTS. 700 comfortably closes every single-line {"text"}
-# task with margin AND fits the level caption pool: 10 captions x ~12 words +
-# the array wrapper. It is shared across all single-line tasks as a safety net.
-TTS_LINE_MAX_TOKENS = 700
+# No shared max_tokens cap: _chat_call omits max_tokens entirely (server
+# context default) so reasoning can never starve a JSON payload into empty
+# content. aiPromptTimeoutSeconds is the real guard against runaway calls.
 
 # Popup auto-timeout thresholds
 POPUP_TIMEOUT_THRESHOLD = 20    # Enable timeout when popup count exceeds this
@@ -776,25 +772,7 @@ class AIController:
         ]
 
         try:
-            data = json.dumps({
-                "model": model,
-                "messages": messages,
-                "temperature": 0.7,
-                "max_tokens": 512,
-                "response_format": {"type": "json_object"},
-                "chat_template_kwargs": {"enable_thinking": False},
-            }).encode("utf-8")
-
-            req = urllib.request.Request(
-                api_url,
-                data=data,
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {api_key}" if api_key else "",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                result = json.loads(resp.read().decode("utf-8"))
+            result = self._chat_call(messages)
 
             content = result["choices"][0]["message"]["content"].strip()
             config = self._parse_json_content(content)
@@ -904,25 +882,7 @@ class AIController:
         ]
 
         try:
-            data = json.dumps({
-                "model": model,
-                "messages": messages,
-                "temperature": 0.7,
-                "max_tokens": TTS_LINE_MAX_TOKENS,
-                "response_format": {"type": "json_object"},
-                "chat_template_kwargs": {"enable_thinking": False},
-            }).encode("utf-8")
-
-            req = urllib.request.Request(
-                api_url,
-                data=data,
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {api_key}" if api_key else "",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                result = json.loads(resp.read().decode("utf-8"))
+            result = self._chat_call(messages)
 
             content = result["choices"][0]["message"]["content"].strip()
             config = self._parse_json_content(content, "caption")
@@ -1054,24 +1014,7 @@ class AIController:
             api_url = self.settings.ai_api_url
             api_key = self.settings.ai_api_key
             model = self.settings.ai_model
-            data = json.dumps({
-                "model": model,
-                "messages": messages,
-                "temperature": 0.7,
-                "max_tokens": TTS_LINE_MAX_TOKENS,
-                "response_format": {"type": "json_object"},
-                "chat_template_kwargs": {"enable_thinking": False},
-            }).encode("utf-8")
-            req = urllib.request.Request(
-                api_url,
-                data=data,
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {api_key}" if api_key else "",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                result = json.loads(resp.read().decode("utf-8"))
+            result = self._chat_call(messages)
             content = result["choices"][0]["message"]["content"].strip()
             parsed = self._parse_json_content(content, "level_move") or {}
             line = str(parsed.get("text", "")).strip()
@@ -2886,30 +2829,15 @@ class AIController:
             time.sleep(0.1)
         
         try:
-            data = json.dumps({
-                "model": model,
-                "messages": messages,
-                "temperature": 0.7,
-                "max_tokens": TTS_LINE_MAX_TOKENS,
-                "response_format": {"type": "json_object"},
-                "chat_template_kwargs": {"enable_thinking": False},
-            }).encode("utf-8")
-            
-            headers = {"Content-Type": "application/json"}
-            if api_key:
-                headers["Authorization"] = f"Bearer {api_key}"
-            
-            req = urllib.request.Request(api_url, data=data, headers=headers)
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                result = json.loads(resp.read().decode("utf-8"))
-                content = result["choices"][0]["message"]["content"]
-                parsed = self._parse_json_content(content)
-                line = parsed.get("text", fallback_line)
-                # Stage 2: burst lines jump the queue and fire on_play at playback
-                self._enqueue_tts(line, tag=f"burst_{phase}", priority=True, on_play=on_play)
-                logging.info(f"Burst {phase} TTS: {line}")
-                if on_queued:
-                    on_queued()
+            result = self._chat_call(messages)
+            content = result["choices"][0]["message"]["content"]
+            parsed = self._parse_json_content(content)
+            line = parsed.get("text", fallback_line)
+            # Stage 2: burst lines jump the queue and fire on_play at playback
+            self._enqueue_tts(line, tag=f"burst_{phase}", priority=True, on_play=on_play)
+            logging.info(f"Burst {phase} TTS: {line}")
+            if on_queued:
+                on_queued()
         except Exception as e:
             logging.debug(f"Burst TTS API failed ({phase}): {e}")
             # Stage 2: the fallback line gets the same jump + callback
@@ -2944,27 +2872,12 @@ class AIController:
             time.sleep(0.1)
 
         try:
-            data = json.dumps({
-                "model": model,
-                "messages": messages,
-                "temperature": 0.7,
-                "max_tokens": TTS_LINE_MAX_TOKENS,
-                "response_format": {"type": "json_object"},
-                "chat_template_kwargs": {"enable_thinking": False},
-            }).encode("utf-8")
-
-            headers = {"Content-Type": "application/json"}
-            if api_key:
-                headers["Authorization"] = f"Bearer {api_key}"
-
-            req = urllib.request.Request(api_url, data=data, headers=headers)
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                result = json.loads(resp.read().decode("utf-8"))
-                content = result["choices"][0]["message"]["content"]
-                parsed = self._parse_json_content(content)
-                line = parsed.get("text", fallback)
-                self._enqueue_tts(line)
-                logging.info(f"Spam close TTS: {line}")
+            result = self._chat_call(messages)
+            content = result["choices"][0]["message"]["content"]
+            parsed = self._parse_json_content(content)
+            line = parsed.get("text", fallback)
+            self._enqueue_tts(line)
+            logging.info(f"Spam close TTS: {line}")
         except Exception as e:
             logging.debug(f"Spam TTS API failed: {e}")
             self._enqueue_tts(fallback)
@@ -2978,6 +2891,90 @@ class AIController:
         going) and the JSON contract. Routes with level=None (live state)."""
         task_text = self.experience_card.task("forced_tts")
         return self.build_session_prompt(task_text, dest="forced_tts")
+
+    def _chat_payload(self, messages, temperature=None, reasoning_effort=None):
+        """Build one chat-completions payload from live settings.
+
+        Temperature comes from aiTemperature unless a call passes an explicit
+        override (vision keeps its lower 0.3/0.4). Reasoning goes on the wire
+        as top-level reasoning_effort only (Hermes pattern: "none" is a real
+        wire value, no chat_template_kwargs). max_tokens is omitted: an
+        explicit cap lets reasoning starve content into "" (finish_reason
+        "length"), and a huge one can exceed a small model's n_ctx.
+        """
+        temp = temperature
+        if temp is None:
+            try:
+                temp = float(getattr(self.settings, "ai_temperature", 0.7))
+            except (TypeError, ValueError):
+                temp = 0.7
+        effort = reasoning_effort
+        if effort is None:
+            effort = str(getattr(self.settings, "ai_reasoning_effort", "none") or "none").strip().lower()
+        payload = {
+            "model": self.settings.ai_model,
+            "messages": messages,
+            "temperature": temp,
+            "response_format": {"type": "json_object"},
+        }
+        if effort and effort != "unset":
+            payload["reasoning_effort"] = effort
+        return payload
+
+    def _chat_call(self, messages, temperature=None):
+        """POST one chat-completions request and return the parsed response.
+
+        Uses aiPromptTimeoutSeconds for every call. A 400 that names
+        reasoning_effort retries once with "low" (models that 400 on "none",
+        e.g. always-think templates). On timeout there is no usage to report
+        (non-streaming), so log elapsed time, model, effort and prompt size
+        only -- that is what tells "reasoning still running" from "server dead".
+        """
+        try:
+            timeout = int(getattr(self.settings, "ai_prompt_timeout_seconds", 300) or 300)
+        except (TypeError, ValueError):
+            timeout = 300
+        effort = str(getattr(self.settings, "ai_reasoning_effort", "none") or "none").strip().lower()
+        prompt_chars = len(json.dumps(messages, ensure_ascii=False))
+        for attempt in range(2):
+            use_effort = effort if attempt == 0 else "low"
+            data = json.dumps(self._chat_payload(messages, temperature=temperature, reasoning_effort=use_effort)).encode("utf-8")
+            req = urllib.request.Request(
+                self.settings.ai_api_url,
+                data=data,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {self.settings.ai_api_key}" if self.settings.ai_api_key else "",
+                },
+            )
+            started = time.monotonic()
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    return json.loads(resp.read().decode("utf-8"))
+            except TimeoutError as e:
+                logging.warning(
+                    f"AI prompt timed out after {timeout}s (elapsed {time.monotonic() - started:.1f}s, "
+                    f"model={self.settings.ai_model}, reasoning_effort={use_effort}, prompt_chars={prompt_chars}, "
+                    f"no usage returned -- reasoning still running server-side?)")
+                raise
+            except urllib.error.HTTPError as e:
+                body = ""
+                try:
+                    body = e.read().decode("utf-8")
+                except Exception:
+                    pass
+                if attempt == 0 and e.code == 400 and "reasoning_effort" in body and use_effort != "low":
+                    logging.info(f"AI prompt rejected reasoning_effort={use_effort!r} (400) -- retrying with 'low'")
+                    continue
+                raise
+            except urllib.error.URLError as e:
+                if isinstance(getattr(e, "reason", None), TimeoutError) or "timed out" in str(getattr(e, "reason", e)).lower():
+                    logging.warning(
+                        f"AI prompt timed out after {timeout}s (elapsed {time.monotonic() - started:.1f}s, "
+                        f"model={self.settings.ai_model}, reasoning_effort={use_effort}, prompt_chars={prompt_chars}, "
+                        f"no usage returned -- reasoning still running server-side?)")
+                raise
+        raise RuntimeError("AI prompt retry loop exhausted")
 
     def _parse_json_content(self, content: str, text_key: str = "text") -> dict:
         """Parse a model JSON payload leniently (always returns a dict).
@@ -3034,25 +3031,7 @@ class AIController:
             time.sleep(0.1)
 
         try:
-            data = json.dumps({
-                "model": model,
-                "messages": messages,
-                "temperature": 0.7,
-                "max_tokens": TTS_LINE_MAX_TOKENS,
-                "response_format": {"type": "json_object"},
-                "chat_template_kwargs": {"enable_thinking": False},
-            }).encode("utf-8")
-
-            req = urllib.request.Request(
-                api_url,
-                data=data,
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {api_key}" if api_key else "",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                result = json.loads(resp.read().decode("utf-8"))
+            result = self._chat_call(messages)
 
             content = result["choices"][0]["message"]["content"].strip()
             parsed = self._parse_json_content(content)
@@ -3102,25 +3081,7 @@ class AIController:
         ]
 
         try:
-            data = json.dumps({
-                "model": model,
-                "messages": messages,
-                "temperature": 0.7,
-                "max_tokens": TTS_LINE_MAX_TOKENS,
-                "response_format": {"type": "json_object"},
-                "chat_template_kwargs": {"enable_thinking": False},
-            }).encode("utf-8")
-
-            req = urllib.request.Request(
-                api_url,
-                data=data,
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {api_key}" if api_key else "",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                result = json.loads(resp.read().decode("utf-8"))
+            result = self._chat_call(messages)
 
             content = result["choices"][0]["message"]["content"].strip()
             parsed = self._parse_json_content(content)
@@ -3200,25 +3161,7 @@ class AIController:
         ]
 
         try:
-            data = json.dumps({
-                "model": model,
-                "messages": messages,
-                "temperature": 0.3,
-                "max_tokens": 512,
-                "response_format": {"type": "json_object"},
-                "chat_template_kwargs": {"enable_thinking": False},
-            }).encode("utf-8")
-
-            req = urllib.request.Request(
-                api_url,
-                data=data,
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {api_key}" if api_key else "",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                result = json.loads(resp.read().decode("utf-8"))
+            result = self._chat_call(messages, temperature=0.3)
 
             content = result["choices"][0]["message"]["content"].strip()
             return self._parse_json_content(content)
@@ -3244,25 +3187,7 @@ class AIController:
         ]
 
         try:
-            data = json.dumps({
-                "model": model,
-                "messages": messages,
-                "temperature": 0.4,
-                "max_tokens": 200,
-                "response_format": {"type": "json_object"},
-                "chat_template_kwargs": {"enable_thinking": False},
-            }).encode("utf-8")
-
-            req = urllib.request.Request(
-                api_url,
-                data=data,
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {api_key}" if api_key else "",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                result = json.loads(resp.read().decode("utf-8"))
+            result = self._chat_call(messages, temperature=0.4)
 
             content = result["choices"][0]["message"]["content"].strip()
             return self._parse_json_content(content)
